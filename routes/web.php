@@ -90,7 +90,14 @@ Route::middleware('auth')->group(function () {
 Route::get('/help', [HelpController::class, 'index'])->name('help');
 Route::get('/help/query', [HelpController::class, 'queryForm'])->name('help.query');
 Route::post('/help/query', [HelpController::class, 'submitQuery'])->middleware('throttle:help-query')->name('help.query.send');
+// Check a query's status with its number and email (no login needed)
+Route::get('/help/track', [HelpController::class, 'trackForm'])->name('help.track');
+Route::post('/help/track', [HelpController::class, 'track'])->middleware('throttle:help-query')->name('help.track.find');
+Route::get('/help/track/{ticket}', [HelpController::class, 'trackShow'])->middleware('signed')->name('help.track.show')->whereNumber('ticket');
 Route::middleware(['auth', 'verified'])->prefix('help')->name('help.')->controller(HelpController::class)->group(function () {
+    Route::get('/my-queries', 'myQueries')->name('mine');
+    Route::get('/my-queries/{ticket}', 'myQuery')->name('mine.show')->whereNumber('ticket');
+    Route::post('/my-queries/{ticket}', 'followUp')->middleware('throttle:help-chat')->name('mine.reply')->whereNumber('ticket');
     Route::get('/chat', 'chat')->name('chat');
     Route::post('/chat', 'send')->middleware('throttle:help-chat')->name('chat.send');
     Route::get('/chat/messages', 'messages')->middleware('throttle:help-poll')->name('chat.messages');
@@ -212,6 +219,7 @@ Route::prefix(config('admissions.admin_path'))->name('admin.')->group(function (
         Route::middleware('role:'.Roles::ADMIN.','.Roles::HELPDESK)->prefix('helpdesk')->name('helpdesk.')->controller(Admin\HelpdeskController::class)->group(function () {
             Route::get('/', 'index')->name('index');
             Route::get('/report', 'report')->name('report');
+            Route::get('/summary', 'summary')->name('summary');
             Route::get('/{ticket}', 'show')->name('show')->whereNumber('ticket');
             Route::post('/{ticket}/reply', 'reply')->name('reply')->whereNumber('ticket');
             Route::get('/{ticket}/messages', 'messages')->name('messages')->whereNumber('ticket');

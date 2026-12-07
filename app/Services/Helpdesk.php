@@ -10,6 +10,7 @@ use App\Notifications\TicketReplied;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Notification;
+use Illuminate\Support\Facades\URL;
 use Illuminate\Validation\ValidationException;
 
 class Helpdesk
@@ -30,7 +31,7 @@ class Helpdesk
             $t = Ticket::create([
                 'channel' => 'query',
                 'name' => $data['name'],
-                'email' => $data['email'],
+                'email' => strtolower(trim($data['email'])),
                 'mobile' => $data['mobile'] ?? null,
                 'subject' => $data['subject'],
                 'user_id' => $data['user_id'] ?? null,
@@ -66,6 +67,25 @@ class Helpdesk
 
             return $msg;
         });
+    }
+
+    /** The applicant writes again on an emailed query; it goes back to the pending list. */
+    public function followUp(Ticket $t, string $body, ?UploadedFile $file): TicketMessage
+    {
+        return DB::transaction(function () use ($t, $body, $file) {
+            $msg = $this->addMessage($t, 'user', $body, $file);
+            $t->update(['status' => Ticket::OPEN, 'unread_for_staff' => true, 'unread_for_user' => false, 'last_message_at' => now()]);
+
+            return $msg;
+        });
+    }
+
+    /** Where the person can see the query and its replies: the logged-in page, or a signed link that needs no login. */
+    public static function statusUrl(Ticket $t): string
+    {
+        return $t->user_id
+            ? route('help.mine.show', $t)
+            : URL::signedRoute('help.track.show', $t);
     }
 
     public function staffReply(Ticket $t, Admin $admin, string $body, ?UploadedFile $file): TicketMessage

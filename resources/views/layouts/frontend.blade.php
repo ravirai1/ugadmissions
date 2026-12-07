@@ -58,7 +58,38 @@
                     </div>
                     <div class="ms-lg-4 py-2">
                         @auth('web')
-                            <a href="{{ route('applicant.dashboard') }}" class="btn btn-primary py-2 px-3">Dashboard</a>
+                            @php
+                                $me = auth('web')->user();
+                                $myApp = $me->application;
+                                $myLetter = $myApp ? \App\Models\CallLetter::where('application_id', $myApp->id)->with('course')->orderByRaw('interview_date < ? asc', [today()->toDateString()])->orderBy('interview_date')->first() : null;
+                                $myReplies = \App\Models\Ticket::where('channel', 'query')->where('unread_for_user', true)->where(fn ($w) => $w->where('user_id', $me->id)->orWhere('email', strtolower($me->email)))->count();
+                            @endphp
+                            <div class="d-flex align-items-center gap-2 ssc-user-icons">
+                                @if ($myLetter)
+                                    <a href="{{ route('applicant.call-letter', $myLetter) }}" class="btn btn-outline-primary btn-icon position-relative" title="Call letter: {{ $myLetter->course->name }}, {{ $myLetter->interview_date->format('d M Y') }}" aria-label="Call letter">
+                                        <i class="fa fa-id-card"></i><span class="position-absolute top-0 start-100 translate-middle p-1 bg-danger border border-light rounded-circle"><span class="visually-hidden">Call letter issued</span></span>
+                                    </a>
+                                @endif
+                                <div class="dropdown">
+                                    <button class="btn btn-primary btn-icon position-relative" type="button" data-bs-toggle="dropdown" aria-expanded="false" aria-label="My account" title="{{ $me->name }}">
+                                        <i class="fa fa-user"></i>@if ($myReplies)<span class="position-absolute top-0 start-100 translate-middle badge rounded-pill bg-success">{{ $myReplies }}</span>@endif
+                                    </button>
+                                    <ul class="dropdown-menu dropdown-menu-end shadow-sm">
+                                        <li><h6 class="dropdown-header">{{ $me->name }}<br><span class="small fw-normal">CUET {{ $me->cuet_no }}</span></h6></li>
+                                        <li><a class="dropdown-item" href="{{ route('applicant.dashboard') }}"><i class="fa fa-home me-2"></i>Dashboard</a></li>
+                                        @if ($myApp?->isSubmitted())
+                                            <li><a class="dropdown-item" href="{{ route('application.step', 'preview') }}"><i class="fa fa-file-alt me-2"></i>My application</a></li>
+                                            <li><a class="dropdown-item" href="{{ route('applicant.dashboard') }}#payments"><i class="fa fa-rupee-sign me-2"></i>Track payments</a></li>
+                                        @else
+                                            <li><a class="dropdown-item" href="{{ route('application.start') }}"><i class="fa fa-edit me-2"></i>{{ $myApp ? 'Continue application' : 'Apply now' }}</a></li>
+                                        @endif
+                                        @if ($myLetter)<li><a class="dropdown-item" href="{{ route('applicant.call-letter', $myLetter) }}"><i class="fa fa-id-card me-2"></i>Call letter</a></li>@endif
+                                        <li><a class="dropdown-item" href="{{ route('help.mine') }}"><i class="fa fa-question-circle me-2"></i>My queries @if ($myReplies)<span class="badge bg-success">{{ $myReplies }} new</span>@endif</a></li>
+                                        <li><hr class="dropdown-divider"></li>
+                                        <li><form method="POST" action="{{ route('logout') }}">@csrf<button class="dropdown-item" type="submit"><i class="fa fa-sign-out-alt me-2"></i>Log out</button></form></li>
+                                    </ul>
+                                </div>
+                            </div>
                         @else
                             <a href="{{ route('login') }}" class="btn btn-outline-primary py-2 px-3 me-2">Login</a>
                             <a href="{{ route('register') }}" class="btn btn-primary py-2 px-3">Register</a>

@@ -9,6 +9,7 @@ use App\Services\Helpdesk;
 use App\Services\MathCaptcha;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Storage;
+use Illuminate\Support\Facades\URL;
 
 /**
  * Applicant side of the helpdesk: chat for logged-in applicants, and a query form for anyone.
@@ -41,7 +42,11 @@ class HelpController extends Controller
 
         $ticket = $this->helpdesk->openQuery($data + ['user_id' => $request->user()?->id], $request->file('attachment'), $request->ip());
 
-        return redirect()->route('help.query')->with('status', "Thank you. Your query number is {$ticket->ticket_no}. We will reply to {$ticket->email}.");
+        $msg = "Thank you. Your query number is {$ticket->ticket_no}. We will reply to {$ticket->email}.";
+
+        return $ticket->user_id
+            ? redirect()->route('help.mine.show', $ticket)->with('status', $msg)
+            : redirect()->route('help.query')->with('status', $msg.' Keep the number: you can check the status under Track your query.');
     }
 
     public function chat(Request $request)
@@ -89,10 +94,77 @@ class HelpController extends Controller
 
     public function attachment(Request $request, TicketMessage $message)
     {
-        abort_unless($message->attachment_path && $message->ticket->user_id === $request->user()->id, 404);
+        $t = $message->ticket;
+        abort_unless($message->attachment_path && ($t->user_id === $request->user()->id || ($t->channel === 'query' && $t->email === strtolower($request->user()->email))), 404);
 
         return Storage::disk('documents')->response($message->attachment_path, null, [
             'Content-Type' => $message->attachment_mime, 'X-Content-Type-Options' => 'nosniff', 'Cache-Control' => 'private, no-store',
         ]);
+    }
+
+    /* ---- Queries sent from the form: list, status and replies ---- */
+
+    public function myQueries(Request $request)
+    {
+        $user = $request->user();
+
+        return view('help.mine', [
+            'tickets' => $this->mineQuery($request)->withCount('messages')->latest('id')->get(),
+            'user' => $user,
+        ]);
+    }
+
+    public function myQuery(Request $request, Ticket $ticket)
+    {
+        abort_unless($this->mineQuery($request)->whereKey($ticket->id)->exists(), 404);
+        $ticket->update(['unread_for_user' => false]);
+
+        return view('help.show', ['ticket' => $ticket->load('messages.ticket'), 'action' => $ticket->status === Ticket::CLOSED ? null : route('help.mine.reply', $ticket), 'attachmentRoute' => 'help.attachment']);
+    }
+
+    public function followUp(Request $request, Ticket $ticket)
+    {
+        abort_unless($this->mineQuery($request)->whereKey($ticket->id)->exists() && $ticket->status !== Ticket::CLOSED, 404);
+        $data = $request->validate(['message' => ['required', 'string', 'min:2', 'max:3000'], 'attachment' => Helpdesk::attachmentRules()],
+            ['attachment.mimes' => 'The screenshot must be a JPG or PNG image.', 'attachment.mimetypes' => 'The screenshot must be a JPG or PNG image.']);
+        if (! $ticket->user_id) {
+            $ticket->update(['user_id' => $request->user()->id]); // a query sent before logging in, with the same email
+        }
+        $this->helpdesk->followUp($ticket, $data['message'], $request->file('attachment'));
+
+        return redirect()->route('help.mine.show', $ticket)->with('status', 'Message sent. The helpdesk will reply by email.');
+    }
+
+    public function trackForm()
+    {
+        return view('help.track');
+    }
+
+    /** Query number + the email it was sent from; opens a signed status link (no login needed). */
+    public function track(Request $request)
+    {
+        $data = $request->validate(['ticket_no' => ['required', 'string', 'max:20'], 'email' => ['required', 'email']]);
+        $ticket = Ticket::where('channel', 'query')->where('ticket_no', strtoupper(trim($data['ticket_no'])))
+            ->where('email', strtolower(trim($data['email'])))->first();
+        if (! $ticket) {
+            return back()->withInput()->withErrors(['ticket_no' => 'No query matches this number and email address.']);
+        }
+
+        return redirect()->to(URL::temporarySignedRoute('help.track.show', now()->addHours(12), $ticket));
+    }
+
+    public function trackShow(Ticket $ticket)
+    {
+        abort_unless($ticket->channel === 'query', 404);
+
+        return view('help.show', ['ticket' => $ticket->load('messages.ticket'), 'action' => null, 'attachmentRoute' => null]);
+    }
+
+    /** Queries sent from the form by this applicant: while logged in, or earlier from the same email address. */
+    private function mineQuery(Request $request)
+    {
+        $u = $request->user();
+
+        return Ticket::where('channel', 'query')->where(fn ($w) => $w->where('user_id', $u->id)->orWhere('email', strtolower($u->email)));
     }
 }
