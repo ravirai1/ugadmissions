@@ -84,7 +84,8 @@
                     @endif
                     @if ($me->hasRole($R::ADMIN, $R::HELPDESK))
                         @php $unreadTickets = \App\Models\Ticket::where('unread_for_staff', true)->where('status', '!=', \App\Models\Ticket::CLOSED)->count(); @endphp
-                        <li class="nav-item {{ request()->routeIs('admin.helpdesk.*') ? 'active' : '' }}"><a href="{{ route('admin.helpdesk.index') }}"><i class="fas fa-comments"></i><p>Helpdesk</p>@if ($unreadTickets)<span class="badge badge-danger">{{ $unreadTickets }}</span>@endif</a></li>
+                        <li class="nav-item {{ request()->routeIs('admin.helpdesk.*') && ! request()->routeIs('admin.helpdesk.summary') ? 'active' : '' }}"><a href="{{ route('admin.helpdesk.index') }}"><i class="fas fa-comments"></i><p>Helpdesk</p>@if ($unreadTickets)<span class="badge badge-danger">{{ $unreadTickets }}</span>@endif</a></li>
+                        {!! $item('admin.helpdesk.summary', 'fa-chart-pie', 'Helpdesk Summary') !!}
                     @endif
                     @if ($me->hasRole($R::ADMIN, $R::PRINT))
                         {!! $item('admin.print.index', 'fa-print', 'Print Desk', 'admin.print.*') !!}

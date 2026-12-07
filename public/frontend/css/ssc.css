@@ -85,3 +85,7 @@
 .du-alert { background: #fff4d6; border: 2px solid #e0a800; border-left: 8px solid #c0392b; border-radius: 6px; padding: 1rem 1.25rem; color: #3b2a00; }
 .du-alert h5 { color: #9b1c1c; font-weight: 700; }
 .du-alert-sm { padding: .75rem 1rem; }
+
+/* Header account icons */
+.ssc-user-icons .btn-icon { width: 42px; height: 42px; padding: 0; display: inline-flex; align-items: center; justify-content: center; border-radius: 50%; }
+.ssc-user-icons .dropdown-menu { min-width: 220px; }

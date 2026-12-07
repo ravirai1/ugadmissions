@@ -2,7 +2,7 @@
 @section('title', 'Helpdesk')
 @section('content')
 <div class="row">
-    @foreach ([['Unread', $stats['unread'], 'danger', ['unread' => 1]], ['Open', $stats['open'], 'warning', ['status' => 'open']], ['Answered', $stats['answered'], 'success', ['status' => 'answered']], ['Closed', $stats['closed'], 'secondary', ['status' => 'closed']], ['New today', $stats['today'], 'info', ['status' => 'all']]] as [$label, $n, $c, $f])
+    @foreach ([['Unread', $stats['unread'], 'danger', ['unread' => 1]], ['Pending reply', $stats['open'], 'warning', ['status' => 'open']], ['Replied', $stats['answered'], 'success', ['status' => 'answered']], ['Closed', $stats['closed'], 'secondary', ['status' => 'closed']], ['New today', $stats['today'], 'info', ['status' => 'all']]] as [$label, $n, $c, $f])
         <div class="col-6 col-md">
             <a href="{{ route('admin.helpdesk.index', $f) }}" class="text-decoration-none"><div class="card card-stats card-round"><div class="card-body py-3"><p class="card-category mb-1 text-{{ $c }}">{{ $label }}</p><h4 class="card-title mb-0">{{ $n }}</h4></div></div></a>
         </div>
@@ -23,7 +23,8 @@
             </select>
             <label class="small align-self-center"><input type="checkbox" class="form-check-input me-1" name="mine" value="1" @checked(request('mine'))>Assigned to me</label>
             <button class="btn btn-primary btn-sm">Filter</button>
-            <a href="{{ route('admin.helpdesk.report') }}" class="btn btn-outline-secondary btn-sm ms-auto">Report</a>
+            <a href="{{ route('admin.helpdesk.summary') }}" class="btn btn-outline-primary btn-sm ms-auto">Summary &amp; lists</a>
+            <a href="{{ route('admin.helpdesk.report') }}" class="btn btn-outline-secondary btn-sm">Report</a>
         </form>
         <div class="table-responsive" data-autorefresh="45">
             <table class="table table-sm table-striped align-middle">

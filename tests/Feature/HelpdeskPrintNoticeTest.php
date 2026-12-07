@@ -187,4 +187,46 @@ class HelpdeskPrintNoticeTest extends TestCase
         $draft = Notice::where('title', 'Draft notice')->first();
         $this->as($admin)->post($this->base."/notices/{$draft->id}/email")->assertSessionHasErrors('email');
     }
+
+    public function test_applicant_tracks_queries_and_admin_sees_pending_and_replied_lists(): void
+    {
+        $user = User::factory()->create(['email' => 'asha@example.com']);
+
+        // logged-in applicant sends a query and lands on its status page
+        $this->actingAs($user)->post('/help/query', ['name' => $user->name, 'email' => $user->email, 'subject' => 'Hostel', 'message' => 'Is residence available for first-year students?', 'captcha' => 'test-pass'])
+            ->assertRedirect();
+        $t = Ticket::first();
+        $this->actingAs($user)->get('/help/my-queries')->assertOk()->assertSee($t->ticket_no)->assertSee('Awaiting reply');
+        $this->actingAs($user)->get("/help/my-queries/{$t->id}")->assertOk()->assertSee('residence available')->assertSee('has not replied yet');
+
+        // a guest query from the same email also shows; a stranger's does not
+        auth('web')->logout();
+        $this->post('/help/query', ['name' => 'Parent', 'email' => 'ASHA@example.com', 'subject' => 'Fee', 'message' => 'Can the fee be paid by a parent card?', 'captcha' => 'test-pass']);
+        $this->post('/help/query', ['name' => 'Other', 'email' => 'other@example.com', 'subject' => 'Dates', 'message' => 'When do interviews start this year?', 'captcha' => 'test-pass']);
+        [$guest, $other] = [Ticket::where('subject', 'Fee')->first(), Ticket::where('subject', 'Dates')->first()];
+        $this->actingAs($user)->get('/help/my-queries')->assertSee($guest->ticket_no)->assertDontSee($other->ticket_no);
+        $this->actingAs($user)->get("/help/my-queries/{$other->id}")->assertNotFound();
+
+        // admin summary: pending list, then replied list after a reply; the reply email links to the status page
+        $hd = $this->staff(Roles::HELPDESK);
+        $this->as($hd)->get($this->base.'/helpdesk/summary')->assertOk()->assertSee('Pending list')->assertSee($t->ticket_no);
+        $this->as($hd)->post($this->base."/helpdesk/{$t->id}/reply", ['message' => 'Yes, apply for residence on the payment page.'])->assertRedirect();
+        Notification::assertSentTo(new AnonymousNotifiable, TicketReplied::class, fn ($n) => str_contains($n->toMail(new AnonymousNotifiable)->actionUrl, "/help/my-queries/{$t->id}"));
+        $page = $this->as($hd)->get($this->base.'/helpdesk/summary')->assertOk();
+        $page->assertSee('Replied list')->assertSee($hd->name);
+        $this->as($this->staff(Roles::PRINT))->get($this->base.'/helpdesk/summary')->assertForbidden();
+
+        // applicant sees the reply (and a header badge), and a follow-up puts it back in pending
+        $this->actingAs($user)->get('/applicant/dashboard')->assertSee('My queries')->assertSee('1 new');
+        $this->actingAs($user)->get("/help/my-queries/{$t->id}")->assertSee('apply for residence on the payment page')->assertSee('Replied');
+        $this->actingAs($user)->post("/help/my-queries/{$t->id}", ['message' => 'Thank you. What is the residence fee?'])->assertRedirect();
+        $this->assertSame(Ticket::OPEN, $t->refresh()->status);
+        $this->assertTrue($t->unread_for_staff);
+
+        // guest tracking by number + email (wrong email refused)
+        $this->post('/help/track', ['ticket_no' => $other->ticket_no, 'email' => 'wrong@example.com'])->assertSessionHasErrors('ticket_no');
+        $res = $this->post('/help/track', ['ticket_no' => strtolower($other->ticket_no), 'email' => 'other@example.com'])->assertRedirect();
+        $this->get($res->headers->get('Location'))->assertOk()->assertSee('interviews start')->assertSee('Awaiting reply');
+        $this->get("/help/track/{$other->id}")->assertForbidden(); // unsigned link
+    }
 }

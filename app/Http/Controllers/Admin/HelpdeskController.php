@@ -114,6 +114,31 @@ class HelpdeskController extends Controller
         ]);
     }
 
+    /** Summary of all queries, with the pending (awaiting reply) and replied lists. */
+    public function summary(Request $request)
+    {
+        $data = $request->validate(['channel' => ['nullable', 'in:query,chat']]);
+        $base = fn () => Ticket::query()->when($data['channel'] ?? null, fn ($q, $c) => $q->where('channel', $c));
+        $lastStaff = fn ($q) => $q->where('sender', 'staff')->latest('id')->with('admin');
+
+        return view('admin.helpdesk.summary', [
+            'channel' => $data['channel'] ?? null,
+            'stats' => [
+                'total' => $base()->count(),
+                'pending' => $base()->where('status', Ticket::OPEN)->count(),
+                'replied' => $base()->where('status', Ticket::ANSWERED)->count(),
+                'closed' => $base()->where('status', Ticket::CLOSED)->count(),
+                'today' => $base()->where('created_at', '>=', now('Asia/Kolkata')->startOfDay()->utc())->count(),
+                'week' => $base()->where('created_at', '>=', now('Asia/Kolkata')->subDays(6)->startOfDay()->utc())->count(),
+                'over24' => $base()->where('status', Ticket::OPEN)->where('last_message_at', '<', now()->subDay())->count(),
+            ],
+            'pending' => $base()->where('status', Ticket::OPEN)->with('assignee')->withCount(['messages as staff_replies' => fn ($q) => $q->where('sender', 'staff')])
+                ->orderBy('last_message_at')->limit(100)->get(),
+            'replied' => $base()->whereIn('status', [Ticket::ANSWERED, Ticket::CLOSED])->whereNotNull('first_response_at')
+                ->with(['messages' => $lastStaff])->latest('last_message_at')->limit(100)->get(),
+        ]);
+    }
+
     /** Daily counts for the last 14 days (report). */
     public function report()
     {

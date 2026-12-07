@@ -43,6 +43,12 @@ class Ticket extends Model
         return $this->belongsTo(Admin::class, 'assigned_to');
     }
 
+    /** Labels as the person who asked sees them. */
+    public function publicStatus(): string
+    {
+        return ['open' => 'Awaiting reply', 'answered' => 'Replied', 'closed' => 'Closed'][$this->status] ?? $this->status;
+    }
+
     public function messages(): HasMany
     {
         return $this->hasMany(TicketMessage::class)->orderBy('id');

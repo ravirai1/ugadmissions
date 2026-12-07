@@ -4,7 +4,9 @@
 @section('content')
 <div class="container" style="max-width: 760px">
     @if ($user?->hasVerifiedEmail())
-        <div class="alert alert-info">You are logged in. You can also <a href="{{ route('help.chat') }}">chat with the admissions team</a>.</div>
+        <div class="alert alert-info">You are logged in. See replies and status under <a href="{{ route('help.mine') }}">My queries</a>, or <a href="{{ route('help.chat') }}">chat with the admissions team</a>.</div>
+    @else
+        <div class="alert alert-light border small">Already sent a query? <a href="{{ route('help.track') }}">Track your query</a> with its number and your email.</div>
     @endif
     @if ($errors->any())
         <div class="alert alert-danger"><ul class="mb-0">@foreach ($errors->all() as $e)<li>{{ $e }}</li>@endforeach</ul></div>
