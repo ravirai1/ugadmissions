@@ -2,6 +2,7 @@
 
 namespace Tests;
 
+use App\Models\User;
 use Illuminate\Contracts\Auth\Authenticatable;
 use Illuminate\Foundation\Testing\TestCase as BaseTestCase;
 
@@ -19,6 +20,10 @@ abstract class TestCase extends BaseTestCase
             $store->forget(['password_hash_web', 'password_hash_admin']);
             $store->save(); // the next request reloads the session from its handler
         }
+
+        // An applicant always signs in on the web guard, even right after a test acted as staff
+        // (actingAs($admin, 'admin') makes 'admin' the default guard for the rest of the test).
+        $guard ??= $user instanceof User ? 'web' : null;
 
         return parent::actingAs($user, $guard);
     }
