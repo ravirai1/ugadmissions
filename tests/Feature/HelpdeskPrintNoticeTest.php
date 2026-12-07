@@ -200,6 +200,7 @@ class HelpdeskPrintNoticeTest extends TestCase
         $this->actingAs($user)->get("/help/my-queries/{$t->id}")->assertOk()->assertSee('residence available')->assertSee('has not replied yet');
 
         // a guest query from the same email also shows; a stranger's does not
+        auth('web')->logout();
         $this->post('/help/query', ['name' => 'Parent', 'email' => 'ASHA@example.com', 'subject' => 'Fee', 'message' => 'Can the fee be paid by a parent card?', 'captcha' => 'test-pass']);
         $this->post('/help/query', ['name' => 'Other', 'email' => 'other@example.com', 'subject' => 'Dates', 'message' => 'When do interviews start this year?', 'captcha' => 'test-pass']);
         [$guest, $other] = [Ticket::where('subject', 'Fee')->first(), Ticket::where('subject', 'Dates')->first()];

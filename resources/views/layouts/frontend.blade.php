@@ -60,7 +60,7 @@
                         @auth('web')
                             @php
                                 $me = auth('web')->user();
-                                $myApp = $me->application;
+                                $myApp = \App\Models\Application::where('user_id', $me->id)->first(); // fresh: the relation may be cached on the logged-in user
                                 $myLetter = $myApp ? \App\Models\CallLetter::where('application_id', $myApp->id)->with('course')->orderByRaw('interview_date < ? asc', [today()->toDateString()])->orderBy('interview_date')->first() : null;
                                 $myReplies = \App\Models\Ticket::where('channel', 'query')->where('unread_for_user', true)->where(fn ($w) => $w->where('user_id', $me->id)->orWhere('email', strtolower($me->email)))->count();
                             @endphp
