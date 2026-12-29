@@ -49,8 +49,13 @@ return [
             'local_domain' => env('MAIL_EHLO_DOMAIN', parse_url((string) env('APP_URL', 'http://localhost'), PHP_URL_HOST)),
         ],
 
+        // Amazon SES through its API (keys in config/services.php). ses-v2 is the current SES API.
         'ses' => [
-            'transport' => 'ses',
+            'transport' => env('SES_TRANSPORT', 'ses-v2'),
+            'options' => array_filter([
+                // Configuration set that publishes bounces and complaints to SNS (see SES_SNS_TOPIC_ARN).
+                'ConfigurationSetName' => env('SES_CONFIGURATION_SET'),
+            ]),
         ],
 
         'postmark' => [
@@ -81,10 +86,8 @@ return [
 
         'failover' => [
             'transport' => 'failover',
-            'mailers' => [
-                'smtp',
-                'log',
-            ],
+            // MAIL_MAILER=failover: try the SES API first, then SES SMTP if the API call fails.
+            'mailers' => array_values(array_filter(explode(',', (string) env('MAIL_FAILOVER', 'ses,smtp')))),
             'retry_after' => 60,
         ],
 
@@ -113,6 +116,14 @@ return [
     'from' => [
         'address' => env('MAIL_FROM_ADDRESS', 'hello@example.com'),
         'name' => env('MAIL_FROM_NAME', env('APP_NAME', 'Laravel')),
+    ],
+
+    /*
+    | Amazon SES bounce and complaint notifications (SNS topic). Only messages from this topic are accepted
+    | at /webhooks/ses; permanent bounces and complaints are added to the email suppression list.
+    */
+    'ses_events' => [
+        'topic_arn' => env('SES_SNS_TOPIC_ARN'),
     ],
 
 ];

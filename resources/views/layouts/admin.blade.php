@@ -98,7 +98,8 @@
                         <li class="nav-item {{ request()->routeIs('admin.master.*') ? 'active' : '' }}"><a href="{{ route('admin.master.index', 'courses') }}"><i class="fas fa-database"></i><p>Master Data</p></a></li>
                     @endif
                     @if ($me->isSuperAdmin())
-                        {!! $item('admin.settings.fees', 'fa-tags', 'Fees', 'admin.settings.*') !!}
+                        {!! $item('admin.settings.fees', 'fa-tags', 'Fees', 'admin.settings.fees*') !!}
+                        {!! $item('admin.email.index', 'fa-envelope', 'Email (SES)', 'admin.email.*') !!}
                         {!! $item('admin.staff.index', 'fa-user-shield', 'Staff Accounts', 'admin.staff.*') !!}
                         {!! $item('admin.departments.index', 'fa-building', 'Departments', 'admin.departments.*') !!}
                     @endif
