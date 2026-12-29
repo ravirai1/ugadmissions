@@ -58,6 +58,7 @@ async function logout(context) {
   }
   await shot(page, 'register');
   await go(page, '/login', 'login');
+  await go(page, '/email/resend', 'resend-verification');
 
   // Priya: application form, every step filled in
   await login(page, 'priya@demo.test');
