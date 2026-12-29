@@ -2,6 +2,7 @@
 
 namespace Tests\Feature;
 
+use App\Http\Middleware\DetectAttacks;
 use App\Models\Admin;
 use App\Models\ApplicantActivityLog;
 use App\Models\Application;
@@ -14,6 +15,7 @@ use App\Services\DocumentStore;
 use App\Support\Roles;
 use Database\Seeders\MasterDataSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Http\Request;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Notification;
@@ -75,23 +77,26 @@ class SecurityLogsTest extends TestCase
 
     public function test_sql_injection_and_script_attempts_are_refused_and_saved(): void
     {
+        config(['security.instant_block' => false, 'security.auto_block.max_events' => 100]); // see the blocking tests below
         $this->get("/notices?q=1' OR '1'='1")->assertForbidden();
         $this->get('/notices?q='.urlencode('x UNION/**/SELECT password FROM users'))->assertForbidden();
+        $this->get('/notices?q='.urlencode("1' UNION ALL SELECT NULL,NULL--"))->assertForbidden();
         $this->post('/login', ['email' => "admin'--", 'password' => 'x', 'captcha' => 'test-pass'])->assertForbidden();
         $this->actingAs($this->user)->post('/application/basic', $this->basic(['father_name' => '<script>alert(1)</script>']))->assertForbidden();
         $this->get('/.env')->assertForbidden();
 
-        $this->assertSame(['sqli', 'sqli', 'sqli', 'xss', 'probe'], SecurityEvent::orderBy('id')->pluck('type')->all());
+        $this->assertSame(['sqli', 'sqli', 'sqli', 'sqli', 'xss', 'probe'], SecurityEvent::orderBy('id')->pluck('type')->all());
         $this->assertSame('father_name', SecurityEvent::where('type', 'xss')->value('field'));
         Notification::assertSentTo($this->super, SecurityAlert::class); // first attempt from the IP is emailed
 
         // ordinary text with apostrophes and words like "select" or "union" is fine
-        $this->actingAs($this->user)->post('/application/basic', $this->basic(['father_name' => "John O'Brien", 'last_school' => "St. Mary's Union Select School"]))->assertSessionHasNoErrors();
+        $res = $this->actingAs($this->user)->post('/application/basic', $this->basic(['father_name' => "John O'Brien", 'last_school' => "St. Mary's Union Select School"]))->assertSessionHasNoErrors();
+        $this->assertLessThan(400, $res->status());
     }
 
     public function test_repeated_attacks_block_the_ip_from_the_whole_site_and_email_admins(): void
     {
-        config(['security.auto_block.max_events' => 3]);
+        config(['security.auto_block.max_events' => 3, 'security.instant_block' => false]);
         foreach (['/wp-admin', '/phpmyadmin', '/shell.php'] as $p) {
             $this->get($p)->assertForbidden();
         }
@@ -110,6 +115,7 @@ class SecurityLogsTest extends TestCase
 
     public function test_scanner_tools_and_php_uploads_are_refused(): void
     {
+        config(['security.instant_block' => false]); // the rest of the test runs from the same IP
         $this->withHeader('User-Agent', 'sqlmap/1.7')->get('/')->assertForbidden();
         $this->assertSame('scanner', SecurityEvent::value('type'));
         $this->withHeader('User-Agent', 'Mozilla/5.0');
@@ -134,6 +140,64 @@ class SecurityLogsTest extends TestCase
         $this->assertSame(0, $app->allDocuments()->count());
         $this->assertSame(3, SecurityEvent::count()); // scanner, .php upload name, hidden code
         Notification::assertSentTo($this->super, SecurityAlert::class, fn ($n) => str_contains($n->title, 'hidden PHP'));
+    }
+
+    public function test_a_bot_probing_for_env_or_wp_admin_is_blocked_at_once(): void
+    {
+        foreach (['/.env', '/wp-admin/install.php', '/.git/config', '/phpmyadmin/', '/backup.sql'] as $path) {
+            BlockedIp::query()->delete();
+            SecurityEvent::query()->delete();
+            Cache::flush();
+            $this->get('/')->assertOk();
+            $this->get($path)->assertForbidden();
+            $this->assertTrue(BlockedIp::where('ip', '127.0.0.1')->where('guard', 'site')->exists(), "$path blocks at once");
+            $this->get('/')->assertForbidden();
+        }
+        $this->assertStringStartsWith('Blocked at once', BlockedIp::value('reason'));
+        Notification::assertSentTo($this->super, SecurityAlert::class, fn ($n) => str_contains($n->title, 'IP blocked'));
+
+        // an attack tool's user agent too
+        BlockedIp::query()->delete();
+        Cache::flush();
+        $this->withHeader('User-Agent', 'Nuclei - Open-source project')->get('/')->assertForbidden();
+        $this->withHeader('User-Agent', 'Mozilla/5.0')->get('/')->assertForbidden();
+    }
+
+    public function test_many_pages_not_found_in_a_short_time_block_the_ip(): void
+    {
+        config(['security.not_found.max' => 4]);
+        foreach (range(1, 3) as $i) {
+            $this->get("/no-such-page-$i")->assertNotFound();
+        }
+        $this->assertFalse(BlockedIp::exists());
+        $this->get('/no-such-page-4')->assertNotFound();
+        $this->assertSame('scan', SecurityEvent::value('type'));
+        $this->assertTrue(BlockedIp::where('ip', '127.0.0.1')->where('guard', 'site')->exists());
+        $this->get('/')->assertForbidden();
+    }
+
+    public function test_trusted_network_is_never_auto_blocked_but_attempts_are_still_refused(): void
+    {
+        config(['security.trusted_ips' => ['127.0.0.0/8']]);
+        $this->get('/.env')->assertForbidden();
+        $this->get('/wp-login.php')->assertForbidden();
+        $this->assertFalse(BlockedIp::exists());
+        $this->assertSame(2, SecurityEvent::count());
+        $this->get('/')->assertOk();
+        Notification::assertSentTo($this->super, SecurityAlert::class, fn ($n) => str_contains($n->details['IP'] ?? '', 'trusted network, not blocked'));
+    }
+
+    public function test_forged_forms_are_saved_but_do_not_block_on_their_own(): void
+    {
+        $req = Request::create('/login', 'POST', server: ['REMOTE_ADDR' => '127.0.0.1', 'HTTP_REFERER' => 'https://evil.example/']);
+        foreach (range(1, 6) as $i) {
+            app(DetectAttacks::class)->noteCsrf($req);
+        }
+        $this->assertSame(6, SecurityEvent::where('type', 'csrf')->count());
+        $this->assertStringContainsString('evil.example', SecurityEvent::value('sample'));
+        $this->get('/notices?q='.urlencode("1' OR '1'='1"))->assertForbidden(); // one real attack: counted alone
+        $this->assertFalse(BlockedIp::exists());
+        $this->get('/')->assertOk();
     }
 
     public function test_integrity_check_reports_changed_and_planted_files(): void
