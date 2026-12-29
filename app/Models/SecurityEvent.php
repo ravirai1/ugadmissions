@@ -18,6 +18,8 @@ class SecurityEvent extends Model
         'traversal' => 'Path traversal / file access',
         'probe' => 'Probing for admin tools or files',
         'scanner' => 'Attack tool',
+        'scan' => 'Scanning for pages (many not found)',
+        'csrf' => 'Forged or expired form (CSRF)',
     ];
 
     protected $fillable = ['type', 'ip', 'method', 'path', 'field', 'sample', 'user_agent', 'caused_block'];
