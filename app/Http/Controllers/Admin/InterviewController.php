@@ -67,7 +67,7 @@ class InterviewController extends Controller
         $rows = $letters->map(fn (CallLetter $l) => array_merge([
             (string) $l->letter_no, (string) $l->course?->name, $l->isOnline() ? 'Online' : 'In person', (string) $l->interview_date?->format('d-m-Y'),
             (string) $l->reporting_time, (string) $l->venue, (string) $l->meeting_link, ApplicantExport::istTime($l->emailed_at),
-            ucfirst((string) $l->attendance), $l->interviewScore() ?? '',
+            ucfirst((string) $l->attendance), $l->cuet_part !== null ? (float) $l->cuet_part : '', $l->interviewScore() ?? '',
         ], ApplicantExport::row($l->application)));
 
         $byCourse = $letters->groupBy(fn ($l) => (string) $l->course?->name)->sortKeys()->map(fn ($g, $name) => [
@@ -78,7 +78,7 @@ class InterviewController extends Controller
 
         return Excel::download(str($name)->slug().'-'.now('Asia/Kolkata')->format('Ymd-Hi').'.xlsx', [
             'Call letters' => [
-                'headers' => array_merge(['Letter no', 'Course', 'Mode', 'Interview date', 'Reporting time', 'Venue', 'Meeting link', 'Emailed (IST)', 'Attendance', 'Interview score'], ApplicantExport::HEADERS),
+                'headers' => array_merge(['Letter no', 'Course', 'Mode', 'Interview date', 'Reporting time', 'Venue', 'Meeting link', 'Emailed (IST)', 'Attendance', 'CUET part (85)', 'Interview score'], ApplicantExport::HEADERS),
                 'rows' => $rows,
             ],
             'By course' => ['headers' => ['Course', 'Letters issued', 'Online', 'Present', 'Absent'], 'rows' => $byCourse],

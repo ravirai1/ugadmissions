@@ -46,6 +46,7 @@ class InterviewService
         $existing = CallLetter::whereIn('application_course_id', $choices->pluck('id'))->pluck('application_course_id')->all();
 
         $letters = DB::transaction(fn () => $choices->reject(fn ($c) => in_array($c->id, $existing, true))->map(fn (ApplicationCourse $c) => CallLetter::create([
+            ...collect(MeritService::cuetPart($c))->mapWithKeys(fn ($v, $k) => ['cuet_'.$k => $v])->all(), // CUET part fixed now
             'application_id' => $c->application_id, 'application_course_id' => $c->id, 'course_id' => $course->id,
             'interview_date' => $date, 'reporting_time' => $time, 'venue' => $venue, 'issued_by' => $by->id,
             'mode' => ($online['mode'] ?? 'in_person') === 'online' ? 'online' : 'in_person',
