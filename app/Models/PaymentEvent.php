@@ -11,9 +11,9 @@ class PaymentEvent extends Model
 
     /** How each update reached us, in words an applicant understands. */
     public const SOURCES = [
-        'initiate' => 'Payment started, sent to SBI ePay',
-        'redirect' => 'Reply from SBI when you returned to this site',
-        'push' => 'SBI server notification (push)',
+        'initiate' => 'Payment started, sent to the payment gateway',
+        'redirect' => 'Reply from the gateway when you returned to this site',
+        'push' => 'Gateway server notification (push)',
         'applicant' => 'Status check by you',
         'admin' => 'Status check by the College',
         'reconcile' => 'Automatic status check',

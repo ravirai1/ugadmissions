@@ -27,13 +27,19 @@
 <div class="card">
     <div class="card-body">
         <form class="row g-2 mb-3" method="GET">
-            <div class="col-md-4"><input class="form-control" name="q" value="{{ request('q') }}" placeholder="Order, receipt, SBI ref, app no, CUET no, email, name"></div>
+            <div class="col-md-3"><input class="form-control" name="q" value="{{ request('q') }}" placeholder="Order, receipt, gateway ref, app no, CUET no, email, name"></div>
             <div class="col-md-2">
                 <select class="form-select" name="status">
                     <option value="">Any status</option>
                     @foreach (['success' => 'Successful', 'unconfirmed' => 'Unconfirmed (initiated / pending)', 'pending' => 'Pending', 'initiated' => 'Initiated', 'failed' => 'Failed'] as $k => $v)
                         <option value="{{ $k }}" @selected(request('status') === $k)>{{ $v }}</option>
                     @endforeach
+                </select>
+            </div>
+            <div class="col-md-1">
+                <select class="form-select" name="gateway" title="Gateway">
+                    <option value="">Any gateway</option>
+                    @foreach ($gatewayLabels as $k => $v)<option value="{{ $k }}" @selected(request('gateway') === $k)>{{ $v }}</option>@endforeach
                 </select>
             </div>
             <div class="col-md-2">
@@ -51,9 +57,12 @@
         <div class="d-flex flex-wrap gap-2 mb-3">
             <form method="POST" action="{{ route('admin.payments.check-pending') }}">
                 @csrf
-                <button class="btn btn-warning btn-sm" type="submit"><i class="fas fa-sync me-1"></i>Check all unconfirmed with SBI</button>
+                <button class="btn btn-warning btn-sm" type="submit"><i class="fas fa-sync me-1"></i>Check all unconfirmed with the gateways</button>
             </form>
             <a class="btn btn-success btn-sm" href="{{ route('admin.payments.export', request()->query()) }}"><i class="fas fa-file-excel me-1"></i>Export to Excel (CSV)</a>
+            @foreach ($byGateway as $g => $row)
+                <span class="badge bg-light text-dark border align-self-center">{{ $gatewayLabels[$g] ?? $g }}: {{ number_format($row->n) }} paid · ₹{{ number_format((float) $row->total) }}</span>
+            @endforeach
             <span class="small text-muted align-self-center">Unconfirmed payments are also re-checked automatically every 15 minutes, from {{ config('payment.status_check_after_minutes') }} minutes to {{ config('payment.reconcile_max_hours') }} hours after the attempt.</span>
         </div>
 
@@ -64,7 +73,7 @@
                 @forelse ($payments as $p)
                     <tr>
                         <td class="text-nowrap small">{{ $p->created_at->timezone('Asia/Kolkata')->format('d M Y h:i A') }}</td>
-                        <td><a href="{{ route('admin.payments.show', $p) }}">{{ $p->order_no }}</a>@if ($p->gateway_ref)<br><span class="small text-muted">SBI {{ $p->gateway_ref }}</span>@endif</td>
+                        <td><a href="{{ route('admin.payments.show', $p) }}">{{ $p->order_no }}</a><br><span class="small text-muted">{{ $p->gatewayLabel() }}@if ($p->gateway_ref) {{ $p->gateway_ref }}@endif</span></td>
                         <td class="small">{{ $p->application?->user?->name }}<br><span class="text-muted">{{ $p->application?->application_no }}</span></td>
                         <td class="small">{{ $p->purposeLabel() }}</td>
                         <td class="text-end">₹{{ number_format((float) $p->amount, 2) }}</td>
@@ -77,7 +86,7 @@
                             @unless ($p->isSuccess())
                                 <form method="POST" action="{{ route('admin.payments.check', $p) }}">
                                     @csrf
-                                    <button class="btn btn-outline-primary btn-sm text-nowrap" type="submit"><i class="fas fa-sync"></i> Check with SBI</button>
+                                    <button class="btn btn-outline-primary btn-sm text-nowrap" type="submit"><i class="fas fa-sync"></i> Check with {{ $p->gatewayLabel() }}</button>
                                 </form>
                             @endunless
                         </td>

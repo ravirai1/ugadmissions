@@ -22,14 +22,20 @@ use RuntimeException;
  */
 class PaymentService
 {
-    public function __construct(private PaymentGateway $gateway, private FeeCalculator $fees) {}
+    public function __construct(private GatewayManager $gateways, private FeeCalculator $fees) {}
 
-    public function gateway(): PaymentGateway
+    public function gateways(): GatewayManager
     {
-        return $this->gateway;
+        return $this->gateways;
     }
 
-    public function initiateApplicationFee(Application $app, ?string $ip): Payment
+    /** The gateway a payment was made through (status checks and callbacks always go back to it). */
+    public function gateway(Payment|string $for): PaymentGateway
+    {
+        return $this->gateways->for($for instanceof Payment ? $for->gateway : $for);
+    }
+
+    public function initiateApplicationFee(Application $app, ?string $ip, ?string $gateway = null): Payment
     {
         if (! $app->isSubmitted()) {
             throw new RuntimeException('Submit your application before paying.');
@@ -40,22 +46,22 @@ class PaymentService
         $fee = $this->fees->forApplication($app);
         $items = array_map(fn ($l) => $l + ['type' => 'line'], $fee['lines']);
 
-        return $this->create($app, Payment::APPLICATION, $items, $fee['total'], $ip);
+        return $this->create($app, Payment::APPLICATION, $items, $fee['total'], $ip, $gateway);
     }
 
     /**
      * @param  array<int, array{label: string, row: array<string,mixed>}>  $courses  validated course rows to add
      */
-    public function initiateAddCourses(Application $app, array $courses, ?string $ip): Payment
+    public function initiateAddCourses(Application $app, array $courses, ?string $ip, ?string $gateway = null): Payment
     {
         $this->assertPaid($app);
         $each = FeeCalculator::fees()['course_after_payment'];
         $items = array_map(fn ($c) => ['type' => 'course', 'label' => $c['label'], 'amount' => $each, 'row' => $c['row']], $courses);
 
-        return $this->create($app, Payment::ADD_COURSE, $items, $this->fees->forAddedCourses(count($items)), $ip);
+        return $this->create($app, Payment::ADD_COURSE, $items, $this->fees->forAddedCourses(count($items)), $ip, $gateway);
     }
 
-    public function initiateAddResidence(Application $app, ?string $ip): Payment
+    public function initiateAddResidence(Application $app, ?string $ip, ?string $gateway = null): Payment
     {
         $this->assertPaid($app);
         if ($app->residence) {
@@ -63,13 +69,13 @@ class PaymentService
         }
         $amount = $this->fees->forAddedResidence();
 
-        return $this->create($app, Payment::ADD_RESIDENCE, [['type' => 'residence', 'label' => 'Residence', 'amount' => $amount]], $amount, $ip);
+        return $this->create($app, Payment::ADD_RESIDENCE, [['type' => 'residence', 'label' => 'Residence', 'amount' => $amount]], $amount, $ip, $gateway);
     }
 
     /** Ask the gateway for the latest status and apply it. */
     public function check(Payment $payment, string $source, ?Admin $admin = null, ?string $ip = null): Payment
     {
-        $result = $this->gateway->queryStatus($payment);
+        $result = $this->gateway($payment)->queryStatus($payment);
 
         $payment->forceFill(['last_checked_at' => now(), 'check_count' => $payment->check_count + 1])->save();
 
@@ -100,17 +106,18 @@ class PaymentService
             $status = Payment::FAILED;
             $note = 'Amount mismatch: expected '.$payment->amount.', gateway reported '.$result->amount.'. '.$note;
             Log::warning('Payment amount mismatch', ['order' => $payment->order_no, 'expected' => $payment->amount, 'got' => $result->amount]);
-            $this->alert($payment, 'Payment amount mismatch', ['Expected' => '₹'.$payment->amount, 'SBI reported' => '₹'.$result->amount]);
+            $this->alert($payment, 'Payment amount mismatch', ['Expected' => '₹'.$payment->amount, $payment->gatewayLabel().' reported' => '₹'.$result->amount]);
         }
-        if ($status === Payment::SUCCESS && $result->merchantId && config('payment.sbi_epay.merchant_id') && $result->merchantId !== config('payment.sbi_epay.merchant_id')) {
+        $merchant = (string) config("payment.{$payment->gateway}.merchant_id");
+        if ($status === Payment::SUCCESS && $result->merchantId && $merchant !== '' && $result->merchantId !== $merchant) {
             $status = Payment::FAILED;
             $note = 'Merchant id mismatch. '.$note;
-            $this->alert($payment, 'Payment merchant id mismatch', ['SBI reported merchant' => (string) $result->merchantId]);
+            $this->alert($payment, 'Payment merchant id mismatch', [$payment->gatewayLabel().' reported merchant' => (string) $result->merchantId]);
         }
 
         // Double verification: a success from the browser or push must be confirmed by the status API.
         if ($status === Payment::SUCCESS && ! $verified) {
-            $confirm = $this->gateway->queryStatus($payment);
+            $confirm = $this->gateway($payment)->queryStatus($payment);
             if (! $confirm || $confirm->status !== Payment::SUCCESS || ! $this->amountMatches($payment, $confirm)) {
                 $this->event($payment, $source, Payment::PENDING, 'Success reported but not yet confirmed by status API. '.$note, $admin, $ip);
                 $this->setStatus($payment, Payment::PENDING, $result);
@@ -202,10 +209,16 @@ class PaymentService
         }
     }
 
-    private function create(Application $app, string $purpose, array $items, int|float $amount, ?string $ip): Payment
+    private function create(Application $app, string $purpose, array $items, int|float $amount, ?string $ip, ?string $gateway): Payment
     {
         if ($amount <= 0 || ! $items) {
             throw new RuntimeException('Nothing to pay for.');
+        }
+        $gateway ??= $this->gateways->default();
+        if (! $this->gateways->isEnabled($gateway)) {
+            throw new RuntimeException($this->gateways->enabled()
+                ? 'That payment option is not available right now. Please choose another.'
+                : 'Online payment is paused for a short while. Please try again later.');
         }
 
         do {
@@ -214,13 +227,14 @@ class PaymentService
 
         $payment = $app->payments()->create([
             'order_no' => $order,
+            'gateway' => $gateway,
             'purpose' => $purpose,
             'items' => array_values($items),
             'amount' => $amount,
             'status' => Payment::INITIATED,
             'initiated_ip' => $ip,
         ]);
-        $this->event($payment, 'initiate', Payment::INITIATED, 'Amount '.$amount, null, $ip);
+        $this->event($payment, 'initiate', Payment::INITIATED, 'Amount '.$amount.' via '.GatewayManager::label($gateway), null, $ip);
 
         return $payment;
     }

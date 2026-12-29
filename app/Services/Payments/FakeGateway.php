@@ -8,10 +8,12 @@ use Illuminate\Support\Facades\Cache;
 
 /**
  * Local test gateway: a page that lets a tester choose success / failure / no response,
- * so the full flow can be tried without SBI credentials. Disabled in production.
+ * so the full flow can be tried without SBI ePay or BillDesk credentials. Disabled in production.
  */
 class FakeGateway implements PaymentGateway
 {
+    public function __construct(public readonly string $name = 'sbi_epay') {}
+
     public function requestForm(Payment $payment, string $returnUrl): array
     {
         return [
@@ -52,7 +54,7 @@ class FakeGateway implements PaymentGateway
             orderNo: $payment->order_no,
             status: $ok ? 'success' : 'failed',
             amount: (float) $payment->amount,
-            gatewayRef: 'FAKE'.substr(md5($payment->order_no), 0, 10),
+            gatewayRef: ($this->name === 'billdesk' ? 'BD' : 'FAKE').substr(md5($payment->order_no), 0, 10),
             bankRef: 'BNK'.substr(md5('b'.$payment->order_no), 0, 8),
             payMode: 'NB',
             gatewayStatus: $ok ? 'SUCCESS' : 'FAIL',

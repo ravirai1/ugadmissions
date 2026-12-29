@@ -38,9 +38,9 @@ return Application::configure(basePath: dirname(__DIR__))
             ? route('admin.dashboard')
             : route('applicant.dashboard'));
 
-        // SBI ePay posts back to these from the bank; verified by decrypting the gateway response instead.
+        // SBI ePay and BillDesk post back to these from the bank; verified by decrypting the gateway response instead.
         // The local test gateway page is reached the same way (an auto-posted form from the payment page).
-        $middleware->validateCsrfTokens(except: ['payment/sbi/response', 'payment/sbi/push', 'payment/fake', 'webhooks/ses']);
+        $middleware->validateCsrfTokens(except: ['payment/sbi/response', 'payment/sbi/push', 'payment/billdesk/response', 'payment/billdesk/webhook', 'payment/fake', 'webhooks/ses']);
     })
     ->withExceptions(function (Exceptions $exceptions): void {
         $exceptions->shouldRenderJsonWhen(

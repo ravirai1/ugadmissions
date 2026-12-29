@@ -15,7 +15,7 @@
                         @if ($payment->isSuccess())
                             <a class="btn btn-sm btn-primary" href="{{ route('admin.payments.receipt', $payment) }}" target="_blank" rel="noopener"><i class="fas fa-receipt me-1"></i>Receipt</a>
                         @else
-                            <form method="POST" action="{{ route('admin.payments.check', $payment) }}">@csrf<button class="btn btn-sm btn-warning" type="submit"><i class="fas fa-sync me-1"></i>Check with SBI</button></form>
+                            <form method="POST" action="{{ route('admin.payments.check', $payment) }}">@csrf<button class="btn btn-sm btn-warning" type="submit"><i class="fas fa-sync me-1"></i>Check with {{ $payment->gatewayLabel() }}</button></form>
                         @endif
                     </div>
                 </div>
@@ -26,13 +26,14 @@
                     <tr><th>Amount</th><td>₹{{ number_format((float) $payment->amount, 2) }}</td></tr>
                     <tr><th>Items</th><td>@foreach ($payment->items as $i){{ $i['label'] }} (₹{{ $i['amount'] }})@if (! $loop->last), @endif @endforeach</td></tr>
                     <tr><th>Receipt no.</th><td>{{ $payment->receipt_no ?: '–' }}</td></tr>
-                    <tr><th>SBI ePay ref.</th><td>{{ $payment->gateway_ref ?: '–' }}</td></tr>
+                    <tr><th>Gateway</th><td>{{ $payment->gatewayLabel() }}</td></tr>
+                    <tr><th>Gateway ref.</th><td>{{ $payment->gateway_ref ?: '–' }}</td></tr>
                     <tr><th>Bank ref.</th><td>{{ $payment->bank_ref ?: '–' }}</td></tr>
                     <tr><th>Mode</th><td>{{ $payment->pay_mode ?: '–' }}</td></tr>
                     <tr><th>Gateway status</th><td>{{ $payment->gateway_status ?: '–' }} {{ $payment->gateway_reason }}</td></tr>
                     <tr><th>Initiated</th><td>{{ $ist($payment->created_at) }} from {{ $payment->initiated_ip }}</td></tr>
                     <tr><th>Paid</th><td>{{ $ist($payment->paid_at) }}</td></tr>
-                    <tr><th>Last checked with SBI</th><td>{{ $ist($payment->last_checked_at) }} ({{ $payment->check_count }} checks)</td></tr>
+                    <tr><th>Last checked with gateway</th><td>{{ $ist($payment->last_checked_at) }} ({{ $payment->check_count }} checks)</td></tr>
                 </table>
             </div>
         </div>

@@ -8,7 +8,7 @@
     @endif
     <p class="mb-2">Application no. <strong>{{ $app->application_no }}</strong> · <a href="{{ route('payment.index') }}">Back to payments</a></p>
     <p class="small text-muted">You have applied for: {{ $have->map(fn ($c) => $c->course->name.' (DU pref. '.$c->du_preference.')')->implode(', ') }}.
-        Each course added now costs <strong>₹{{ $fee }}</strong>. The course is added to your application once SBI ePay confirms the payment.</p>
+        Each course added now costs <strong>₹{{ $fee }}</strong>. The course is added to your application once the payment gateway confirms the payment.</p>
 
     <form method="POST" action="{{ route('payment.add-courses.pay') }}" data-app-form data-pay-once novalidate>
         @csrf
@@ -22,7 +22,8 @@
             @endforelse
         </div>
         @if ($courses->contains(fn ($c) => $evals[$c->id]['eligible']))
-            <button type="submit" class="btn btn-primary py-2 px-4"><i class="fa fa-lock me-2"></i>Continue to pay with SBI ePay</button>
+            @include('payment._gateways', ['idp' => 'gw-add'])
+            <button type="submit" class="btn btn-primary py-2 px-4" @disabled(! $gateways)><i class="fa fa-lock me-2"></i>Continue to pay</button>
         @endif
     </form>
 </div>

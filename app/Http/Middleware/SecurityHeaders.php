@@ -2,6 +2,7 @@
 
 namespace App\Http\Middleware;
 
+use App\Services\Payments\GatewayManager;
 use Closure;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\View;
@@ -21,9 +22,8 @@ class SecurityHeaders
 
         $response = $next($request);
 
-        // Payment forms post to SBI ePay, so its host (live or test) is allowed as a form target.
-        $gw = parse_url((string) config('payment.sbi_epay.transaction_url'));
-        $gwHost = isset($gw['scheme'], $gw['host']) ? $gw['scheme'].'://'.$gw['host'] : '';
+        // Payment forms post to SBI ePay and BillDesk, so their hosts (live or test) are allowed as form targets.
+        $gwHost = implode(' ', app(GatewayManager::class)->formHosts());
 
         // A response may opt in to being shown inside the portal's own pages (scrutiny document viewer).
         $sameOrigin = $response->headers->get('X-Frame-Options') === 'SAMEORIGIN';

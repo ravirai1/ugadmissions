@@ -10,7 +10,7 @@ class ReconcilePayments extends Command
 {
     protected $signature = 'payments:reconcile {--limit=200 : Most payments to check in one run}';
 
-    protected $description = 'Ask SBI ePay for the status of unconfirmed payments and generate receipts for any that succeeded';
+    protected $description = 'Ask SBI ePay / BillDesk for the status of unconfirmed payments and generate receipts for any that succeeded';
 
     public function handle(PaymentService $payments): int
     {

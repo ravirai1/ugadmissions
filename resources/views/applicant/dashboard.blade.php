@@ -213,7 +213,7 @@
             <h5 class="mb-1">Track payments &amp; receipts</h5>
             @php($tries = $payments->count())
             @if ($tries)
-                <p class="small text-muted">{{ $tries }} payment {{ \Illuminate\Support\Str::plural('attempt', $tries) }}, {{ $payments->filter->isSuccess()->count() }} successful. Open <em>SBI updates</em> on any row to see each message from SBI ePay (return to this site, SBI server push, status checks).</p>
+                <p class="small text-muted">{{ $tries }} payment {{ \Illuminate\Support\Str::plural('attempt', $tries) }}, {{ $payments->filter->isSuccess()->count() }} successful. Open <em>Gateway updates</em> on any row to see each message from SBI ePay (return to this site, SBI server push, status checks).</p>
             @endif
             @include('payment._history', ['payments' => $payments])
         </div>

@@ -9,7 +9,10 @@ use App\Models\Payment;
 use App\Models\Setting;
 use App\Models\User;
 use App\Notifications\PaymentReceived;
+use App\Services\Payments\BillDeskGateway;
+use App\Services\Payments\BillDeskJws;
 use App\Services\Payments\FakeGateway;
+use App\Services\Payments\GatewayManager;
 use App\Services\Payments\GatewayResult;
 use App\Services\Payments\PaymentGateway;
 use App\Services\Payments\PaymentService;
@@ -99,7 +102,7 @@ class PaymentTest extends TestCase
     public function test_fee_is_worked_out_on_the_server(): void
     {
         $this->submitted();
-        $this->actingAs($this->user)->get('/payment')->assertOk()->assertSee('₹1,700')->assertSee('Pay ₹1,700 with SBI ePay');
+        $this->actingAs($this->user)->get('/payment')->assertOk()->assertSee('₹1,700')->assertSee('Pay ₹1,700 securely')->assertSee('BillDesk');
 
         $p = $this->startPayment();
         $this->assertSame('1700.00', $p->amount);
@@ -321,7 +324,7 @@ class PaymentTest extends TestCase
 
         $this->asStaff(Roles::DEPARTMENT)->get("$base/payments")->assertForbidden();
 
-        $this->asStaff(Roles::ACCOUNTS)->get("$base/payments")->assertOk()->assertSee($p->order_no)->assertSee('Check with SBI');
+        $this->asStaff(Roles::ACCOUNTS)->get("$base/payments")->assertOk()->assertSee($p->order_no)->assertSee('Check with SBI ePay');
         $this->asStaff(Roles::ACCOUNTS)->get("$base/payments?q={$p->order_no}&status=unconfirmed")->assertOk()->assertSee($p->order_no);
 
         // Staff can check at any time (no 45-minute wait).
@@ -346,7 +349,7 @@ class PaymentTest extends TestCase
 
         $this->asStaff(Roles::ADMIN)->post("$base/payments/check-pending")->assertSessionHas('status', fn ($m) => str_contains($m, 'Checked 0'));
         $this->travel(46)->minutes();
-        $this->asStaff(Roles::ADMIN)->get($base)->assertOk()->assertSee('Check payment status with SBI');
+        $this->asStaff(Roles::ADMIN)->get($base)->assertOk()->assertSee('Check payment status with the gateways');
         $this->asStaff(Roles::ADMIN)->post("$base/payments/check-pending")->assertSessionHas('status', fn ($m) => str_contains($m, '1 confirmed'));
         $this->assertTrue($p->refresh()->isSuccess());
     }
@@ -386,6 +389,7 @@ class PaymentTest extends TestCase
     public function test_fake_gateway_cannot_be_used_in_production(): void
     {
         $this->app->forgetInstance(PaymentGateway::class);
+        $this->app->forgetInstance(GatewayManager::class);
         $this->app['env'] = 'production';
         $this->expectException(\RuntimeException::class);
         app(PaymentGateway::class);
@@ -452,7 +456,92 @@ class PaymentTest extends TestCase
             ->assertSee('Track payments')
             ->assertSee('2 payment attempts, 1 successful')
             ->assertSee($first->order_no)->assertSee($second->order_no)
-            ->assertSee('SBI updates')
-            ->assertSee('Reply from SBI when you returned to this site');
+            ->assertSee('Gateway updates')
+            ->assertSee('Reply from the gateway when you returned to this site');
+    }
+
+    public function test_applicant_can_pay_through_billdesk_and_callbacks_stay_with_their_gateway(): void
+    {
+        $this->submitted();
+        $this->actingAs($this->user)->post('/payment/application', ['gateway' => 'billdesk'])->assertOk()->assertSee('Redirecting to BillDesk');
+        $p = Payment::latest('id')->first();
+        $this->assertSame('billdesk', $p->gateway);
+
+        // the test gateway sends the browser back to the BillDesk return URL
+        $sig = $this->fake()->sign($p->order_no);
+        $this->actingAs($this->user)->post('/payment/fake/complete', ['order_no' => $p->order_no, 'sig' => $sig, 'outcome' => 'success'])
+            ->assertOk()->assertSee(route('payment.billdesk.response'), false);
+
+        // a reply for this order arriving at the SBI ePay URL is ignored
+        $this->post('/payment/sbi/response', ['order_no' => $p->order_no, 'sig' => $sig, 'outcome' => 'success']);
+        $this->assertSame(Payment::INITIATED, $p->fresh()->status);
+
+        $this->post('/payment/billdesk/response', ['order_no' => $p->order_no, 'sig' => $sig, 'outcome' => 'success'])->assertRedirect();
+        $p->refresh();
+        $this->assertTrue($p->isSuccess());
+        $this->actingAs($this->user)->get("/payment/{$p->id}/receipt")->assertOk()->assertSee('Paid through')->assertSee('BillDesk');
+    }
+
+    public function test_super_admin_switches_gateways_and_applicants_only_get_enabled_ones(): void
+    {
+        $this->submitted();
+        $base = '/'.config('admissions.admin_path');
+        $this->asStaff(Roles::ADMIN)->put("$base/settings/gateways", ['gateways' => ['sbi_epay']])->assertForbidden();
+        $this->asStaff(Roles::SUPER_ADMIN)->get("$base/settings/fees")->assertOk()->assertSee('Payment gateways')->assertSee('BillDesk');
+        $this->asStaff(Roles::SUPER_ADMIN)->put("$base/settings/gateways", [])->assertSessionHasErrors('gateways');
+        $this->asStaff(Roles::SUPER_ADMIN)->put("$base/settings/gateways", ['gateways' => ['nope']])->assertSessionHasErrors('gateways.0');
+        $this->asStaff(Roles::SUPER_ADMIN)->put("$base/settings/gateways", ['gateways' => ['sbi_epay']])->assertSessionHasNoErrors();
+
+        $this->actingAs($this->user)->get('/payment')->assertOk()->assertSee('Pay ₹1,700 with SBI ePay')->assertDontSee('value="billdesk"', false);
+        $this->actingAs($this->user)->post('/payment/application', ['gateway' => 'billdesk'])->assertRedirect('/payment')->assertSessionHasErrors('payment');
+        $this->actingAs($this->user)->post('/payment/application', ['gateway' => ['x']])->assertOk(); // junk falls back to the default
+        $this->assertSame('sbi_epay', Payment::latest('id')->first()->gateway);
+    }
+
+    public function test_billdesk_gateway_signs_requests_and_verifies_replies(): void
+    {
+        $cfg = ['merchant_id' => 'SSCMERCH', 'client_id' => 'sscclient', 'secret' => 'test-secret-key', 'currency' => '356', 'item_code' => 'DIRECT',
+            'base_url' => 'https://uat1.billdesk.com/u2', 'redirect_url' => 'https://uat1.billdesk.com/u2/web/v1_2/embeddedsdk',
+            'create_path' => '/payments/ve1_2/orders/create', 'status_path' => '/payments/ve1_2/transactions/get', 'timeout' => 5];
+        $jws = new BillDeskJws($cfg['secret'], $cfg['client_id']);
+        $gw = new BillDeskGateway($cfg, $jws);
+        $app = $this->submitted();
+        $p = app(PaymentService::class)->initiateApplicationFee($app, '127.0.0.1', 'billdesk');
+
+        $txn = ['mercid' => 'SSCMERCH', 'orderid' => $p->order_no, 'transactionid' => 'U1230001', 'auth_status' => '0300', 'amount' => '1700.00', 'bank_ref_no' => 'BR77', 'payment_method_type' => 'upi'];
+        Http::fake([
+            $cfg['base_url'].$cfg['create_path'] => Http::response($jws->encode(['orderid' => $p->order_no, 'bdorderid' => 'BD9', 'links' => [['rel' => 'redirect', 'parameters' => ['mercid' => 'SSCMERCH', 'bdorderid' => 'BD9', 'rdata' => 'RD']]]])),
+            $cfg['base_url'].$cfg['status_path'] => Http::response($jws->encode($txn)),
+        ]);
+
+        $form = $gw->requestForm($p, 'https://example.test/payment/billdesk/response');
+        $this->assertSame($cfg['redirect_url'], $form['action']);
+        $this->assertSame(['merchantid' => 'SSCMERCH', 'bdorderid' => 'BD9', 'rdata' => 'RD'], $form['fields']);
+        Http::assertSent(function ($r) use ($jws, $p) {
+            $body = $jws->decode($r->body());
+
+            return str_ends_with($r->url(), '/orders/create') && $r->hasHeader('BD-Traceid') && $body['orderid'] === $p->order_no && $body['amount'] === '1700.00';
+        });
+
+        // browser return
+        $res = $gw->parseResponse(Request::create('/', 'POST', ['transaction_response' => $jws->encode($txn)]));
+        $this->assertSame('success', $res->status);
+        $this->assertSame(1700.0, $res->amount);
+        $this->assertSame('U1230001', $res->gatewayRef);
+
+        // tampered, unsigned or "alg: none" replies are refused
+        $token = $jws->encode($txn);
+        [$h, $b, $s] = explode('.', $token);
+        $forged = $h.'.'.rtrim(strtr(base64_encode(json_encode(['amount' => '1.00'] + $txn)), '+/', '-_'), '=').'.'.$s;
+        $this->assertNull($gw->parseResponse(Request::create('/', 'POST', ['transaction_response' => $forged])));
+        $none = rtrim(strtr(base64_encode('{"alg":"none"}'), '+/', '-_'), '=').'.'.$b.'.';
+        $this->assertNull($gw->parseResponse(Request::create('/', 'POST', ['transaction_response' => $none])));
+        $this->assertNull((new BillDeskGateway($cfg, new BillDeskJws('other-key', 'c')))->parseResponse(Request::create('/', 'POST', ['transaction_response' => $token])));
+
+        // status check
+        $status = $gw->queryStatus($p);
+        $this->assertSame('success', $status->status);
+        $this->assertSame('pending', BillDeskGateway::mapStatus('0002'));
+        $this->assertSame('failed', BillDeskGateway::mapStatus('0399'));
     }
 }

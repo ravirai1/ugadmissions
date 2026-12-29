@@ -26,7 +26,8 @@
                     @endif
                     <form method="POST" action="{{ route('payment.application') }}" data-pay-once>
                         @csrf
-                        <button type="submit" class="btn btn-primary py-2 px-4"><i class="fa fa-lock me-2"></i>Pay ₹{{ number_format($fee['total']) }} with SBI ePay</button>
+                        @include('payment._gateways', ['idp' => 'gw-app'])
+                        <button type="submit" class="btn btn-primary py-2 px-4" @disabled(! $gateways)><i class="fa fa-lock me-2"></i>Pay ₹{{ number_format($fee['total']) }}{{ count($gateways) === 1 ? ' with '.\App\Services\Payments\GatewayManager::label($gateways[0]) : ' securely' }}</button>
                     </form>
                 </div>
             @else
@@ -52,6 +53,7 @@
                                 <p class="small text-muted">Apply for College residence for ₹{{ number_format($fees['residence_after_payment']) }}.</p>
                                 <form method="POST" action="{{ route('payment.add-residence') }}" data-pay-once>
                                     @csrf
+                                    @include('payment._gateways', ['idp' => 'gw-res'])
                                     <button type="submit" class="btn btn-outline-primary btn-sm"><i class="fa fa-home me-1"></i>Pay ₹{{ number_format($fees['residence_after_payment']) }} for residence</button>
                                 </form>
                             @endif
@@ -78,9 +80,9 @@
                 </ul>
                 <h6>About online payment</h6>
                 <ul class="small text-muted mb-0">
-                    <li>You will be taken to the SBI ePay page to pay by net banking, card or UPI.</li>
+                    <li>You will be taken to the {{ collect($gateways)->map(fn ($g) => \App\Services\Payments\GatewayManager::label($g))->join(' or ') ?: 'payment gateway' }} page to pay by net banking, card or UPI.</li>
                     <li>Do not press Back or close the window until you return to this site.</li>
-                    <li>A receipt is generated as soon as SBI confirms the payment and is emailed to you.</li>
+                    <li>A receipt is generated as soon as the gateway confirms the payment and is emailed to you.</li>
                     <li>If the status is unclear, use <strong>Check payment status</strong> {{ $waitMinutes }} minutes after paying.</li>
                 </ul>
             </div>
