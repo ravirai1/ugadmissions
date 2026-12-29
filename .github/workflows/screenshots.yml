@@ -1,0 +1,69 @@
+name: Screenshots
+
+on:
+  push:
+    branches: [screenshots]
+
+permissions:
+  contents: read
+
+jobs:
+  screenshots:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.5'
+          extensions: gd, pdo_sqlite, sqlite3, mbstring, openssl, fileinfo, intl, zip
+          coverage: none
+
+      - name: Install dependencies
+        run: composer install --no-interaction --prefer-dist --no-progress
+
+      - name: Prepare app and demo data
+        run: |
+          cp .env.example .env
+          php artisan key:generate
+          touch database/demo.sqlite
+          cat >> .env <<ENV
+          APP_URL=http://127.0.0.1:8000
+          DB_CONNECTION=sqlite
+          DB_DATABASE=$PWD/database/demo.sqlite
+          SESSION_DRIVER=file
+          SESSION_SECURE_COOKIE=false
+          CACHE_STORE=file
+          QUEUE_CONNECTION=sync
+          MAIL_MAILER=log
+          ADMIN_OTP_ENABLED=false
+          ENV
+          php artisan migrate:fresh --seed --force
+          DB_CONNECTION=sqlite DB_DATABASE=$PWD/database/demo.sqlite vendor/bin/phpunit tests/Screenshots/DemoDataTest.php
+          php artisan storage:link || true
+
+      - name: Start the app
+        run: |
+          PHP_CLI_SERVER_WORKERS=4 php artisan serve --host=127.0.0.1 --port=8000 > serve.log 2>&1 &
+          for i in $(seq 1 30); do curl -sf http://127.0.0.1:8000/up && break; sleep 1; done
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version: '22'
+
+      - name: Take screenshots
+        run: |
+          npm init -y > /dev/null
+          npm install --no-save playwright@1
+          npx playwright install --with-deps chromium
+          node tests/Screenshots/walkthrough.cjs
+
+      - name: Server log
+        if: always()
+        run: tail -n 80 serve.log; tail -n 80 storage/logs/laravel.log || true
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: screenshots
+          path: screenshots/
