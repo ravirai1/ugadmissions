@@ -50,6 +50,7 @@
                         <a href="{{ route('documents') }}" class="nav-item nav-link {{ request()->routeIs('documents') ? 'active' : '' }}">Documents</a>
                         <a href="{{ route('christian') }}" class="nav-item nav-link {{ request()->routeIs('christian') ? 'active' : '' }}">Christian Students</a>
                         <a href="{{ route('notices') }}" class="nav-item nav-link {{ request()->routeIs('notices') ? 'active' : '' }}">Notices</a>
+                        <a href="{{ route('cuet') }}" class="nav-item nav-link {{ request()->routeIs('cuet') ? 'active' : '' }}">CUET</a>
                         @if (\App\Support\Prospectus::exists())
                             <a href="{{ route('prospectus') }}" class="nav-item nav-link {{ request()->routeIs('prospectus*') ? 'active' : '' }}">Prospectus</a>
                         @endif

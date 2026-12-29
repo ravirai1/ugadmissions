@@ -19,6 +19,7 @@ Route::controller(PageController::class)->group(function () {
     Route::get('/faq', 'faq')->name('faq');
     Route::get('/contact', 'contact')->name('contact');
     Route::get('/notices', 'notices')->name('notices');
+    Route::get('/cuet', 'cuet')->name('cuet');
     Route::get('/prospectus', 'prospectus')->name('prospectus');
     Route::get('/prospectus/file', 'prospectusFile')->name('prospectus.file');
     Route::get('/documents-required', 'documents')->name('documents');
@@ -226,6 +227,15 @@ Route::prefix(config('admissions.admin_path'))->name('admin.')->group(function (
             Route::post('/{ticket}/assign', 'assign')->name('assign')->whereNumber('ticket');
             Route::post('/{ticket}/status', 'status')->name('status')->whereNumber('ticket');
             Route::get('/attachment/{message}', 'attachment')->name('attachment')->whereNumber('message');
+        });
+
+        Route::middleware('role:'.Roles::ADMIN)->prefix('cuet')->name('cuet.')->controller(Admin\CuetUpdateController::class)->group(function () {
+            Route::get('/', 'index')->name('index');
+            Route::get('/create', 'create')->name('create');
+            Route::post('/', 'store')->name('store');
+            Route::get('/{cuet}/edit', 'edit')->name('edit')->whereNumber('cuet');
+            Route::put('/{cuet}', 'update')->name('update')->whereNumber('cuet');
+            Route::delete('/{cuet}', 'destroy')->name('destroy')->whereNumber('cuet');
         });
 
         Route::middleware('role:'.Roles::ADMIN)->prefix('notices')->name('notices.')->controller(Admin\NoticeController::class)->group(function () {
