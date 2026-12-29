@@ -47,7 +47,7 @@ class SesEmailTest extends TestCase
         return $m + ['Signature' => base64_encode($sig)];
     }
 
-    private function post(array $m)
+    private function postSns(array $m)
     {
         return $this->call('POST', '/webhooks/ses', [], [], [], ['CONTENT_TYPE' => 'text/plain'], json_encode($m));
     }
@@ -63,9 +63,9 @@ class SesEmailTest extends TestCase
 
     public function test_signed_permanent_bounce_and_complaint_are_suppressed(): void
     {
-        $this->post($this->bounce('Gone@Example.com'))->assertOk();
-        $this->post($this->bounce('full@example.com', 'Transient'))->assertOk();
-        $this->post($this->sns('Notification', ['Message' => json_encode([
+        $this->postSns($this->bounce('Gone@Example.com'))->assertOk();
+        $this->postSns($this->bounce('full@example.com', 'Transient'))->assertOk();
+        $this->postSns($this->sns('Notification', ['Message' => json_encode([
             'eventType' => 'Complaint', 'complaint' => ['complainedRecipients' => [['emailAddress' => 'spam@example.com']], 'complaintFeedbackType' => 'abuse'],
         ])]))->assertOk();
 
@@ -78,12 +78,12 @@ class SesEmailTest extends TestCase
     {
         $m = $this->bounce('victim@example.com');
         $m['Message'] = str_replace('victim', 'other', $m['Message']); // tampered after signing
-        $this->post($m)->assertForbidden();
+        $this->postSns($m)->assertForbidden();
 
-        $this->post(['SigningCertURL' => 'https://evil.example.com/cert.pem'] + $this->bounce('victim@example.com'))->assertForbidden();
+        $this->postSns(['SigningCertURL' => 'https://evil.example.com/cert.pem'] + $this->bounce('victim@example.com'))->assertForbidden();
 
         config(['mail.ses_events.topic_arn' => 'arn:aws:sns:ap-south-1:123456789012:other']);
-        $this->post($this->bounce('victim@example.com'))->assertForbidden();
+        $this->postSns($this->bounce('victim@example.com'))->assertForbidden();
 
         $this->assertDatabaseCount('email_suppressions', 0);
     }
@@ -91,10 +91,10 @@ class SesEmailTest extends TestCase
     public function test_subscription_is_confirmed_only_on_amazon_hosts(): void
     {
         $url = 'https://sns.ap-south-1.amazonaws.com/?Action=ConfirmSubscription&Token=abc';
-        $this->post($this->sns('SubscriptionConfirmation', ['Message' => 'confirm', 'SubscribeURL' => $url, 'Token' => 'abc']))->assertOk();
+        $this->postSns($this->sns('SubscriptionConfirmation', ['Message' => 'confirm', 'SubscribeURL' => $url, 'Token' => 'abc']))->assertOk();
         Http::assertSent(fn ($r) => $r->url() === $url);
 
-        $this->post($this->sns('SubscriptionConfirmation', ['Message' => 'confirm', 'SubscribeURL' => 'https://evil.example.com/x', 'Token' => 'abc']))->assertOk();
+        $this->postSns($this->sns('SubscriptionConfirmation', ['Message' => 'confirm', 'SubscribeURL' => 'https://evil.example.com/x', 'Token' => 'abc']))->assertOk();
         Http::assertNotSent(fn ($r) => str_contains($r->url(), 'evil.example.com'));
     }
 
