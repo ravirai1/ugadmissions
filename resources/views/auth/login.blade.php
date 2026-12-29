@@ -28,7 +28,8 @@
             </div>
             <button type="submit" class="btn btn-primary w-100 py-2">Log In</button>
         </form>
-        <p class="text-center mt-3 mb-0">New applicant? <a href="{{ route('register') }}">Create an account</a></p>
+        <p class="text-center mt-3 mb-1">New applicant? <a href="{{ route('register') }}">Create an account</a></p>
+        <p class="text-center small mb-0">Didn't get the verification email? <a href="{{ route('verification.resend') }}">Resend the verification link</a></p>
     </div>
 </div>
 @endsection
