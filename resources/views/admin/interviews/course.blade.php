@@ -59,7 +59,7 @@
     <h5 class="card-title">Call letters issued ({{ $letters->count() }})</h5>
     <div class="table-responsive">
         <table class="table table-sm table-compact align-middle">
-            <thead><tr><th>Letter</th><th>Application</th><th>Name</th><th>Date</th><th>Attendance</th><th class="text-end">Interview (15)</th><th></th></tr></thead>
+            <thead><tr><th>Letter</th><th>Application</th><th>Name</th><th>Date</th><th>Attendance</th><th class="text-end">CUET (85)</th><th class="text-end">Interview (15)</th><th></th></tr></thead>
             @forelse ($letters as $l)
                 <tr>
                     <td>{{ $l->letter_no }}</td>
@@ -67,6 +67,7 @@
                     <td>{{ $l->application->user->name }}</td>
                     <td>{{ $l->interview_date->format('d M Y') }}, {{ $l->reporting_time }}<br><span class="badge {{ $l->isOnline() ? 'bg-info' : 'bg-secondary' }}">{{ $l->isOnline() ? 'Online' : 'In person' }}</span></td>
                     <td>@if ($l->attendance === 'present')<span class="badge bg-success">Present</span>@elseif ($l->attendance === 'absent')<span class="badge bg-danger">Absent</span>@else<span class="text-muted small">Not marked</span>@endif</td>
+                    <td class="text-end">{{ $l->cuet_part ?? '–' }}@if ($l->cuet_raw !== null)<br><span class="small text-muted">{{ (float) $l->cuet_raw }} / {{ $l->cuet_max }}</span>@endif</td>
                     <td class="text-end">{{ $l->interviewScore() ?? '–' }} @if ($l->marks->isNotEmpty())<span class="small text-muted">({{ $l->marks->count() }} members)</span>@endif</td>
                     <td class="text-end">
                         @if (! $l->attendance && ! $locked)
@@ -75,7 +76,7 @@
                     </td>
                 </tr>
             @empty
-                <tr><td colspan="7" class="text-muted">No call letters yet.</td></tr>
+                <tr><td colspan="8" class="text-muted">No call letters yet.</td></tr>
             @endforelse
         </table>
     </div>

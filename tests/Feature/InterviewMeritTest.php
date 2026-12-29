@@ -113,6 +113,15 @@ class InterviewMeritTest extends TestCase
         $letter = CallLetter::where('application_id', $asha->id)->first();
         $this->assertMatchesRegularExpression('/^SSC27CL\d{6}$/', $letter->letter_no);
 
+        // the CUET part (out of 85) is saved when the letter is issued and later edits do not move it
+        $expected = MeritService::cuetPart($letter->choice);
+        $this->assertEquals($expected['part'], (float) $letter->cuet_part);
+        $this->assertEquals($expected['raw'], (float) $letter->cuet_raw);
+        $this->assertSame($expected['max'], (int) $letter->cuet_max);
+        Scrutiny::where('application_course_id', $letter->application_course_id)->update(['verified_cuet_score' => 1]);
+        $this->assertEquals($expected['part'], app(MeritService::class)->row($letter->fresh(['application.scrutinies', 'application.class12Marks', 'choice', 'marks']))['cuet']);
+        $this->as($admin)->get($this->base."/interviews/course/{$this->phy->id}")->assertOk()->assertSee('CUET (85)')->assertSee((string) $letter->cuet_part);
+
         // applicant sees the letter with a QR code; nobody else can
         $this->actingAs($asha->user)->get('/applicant/dashboard')->assertSee('Called for interview')->assertSee('Download call letter')->assertSee('Call letter issued')->assertSee(route('applicant.call-letter', $letter), false);
         $this->actingAs($pending->user)->get('/applicant/dashboard')->assertDontSee('Called for interview')->assertDontSee('Call letter issued')->assertSee('My account'); // not eligible, no letter
@@ -149,6 +158,21 @@ class InterviewMeritTest extends TestCase
         $this->assertTrue(InterviewService::isLocked($this->phy->id));
         $this->as($p1)->post($this->base."/panel/{$this->phy->id}", ['marks' => [$letter->id => 15]])->assertSessionHasErrors('locked');
         $this->assertSame(12.75, $letter->refresh()->interviewScore());
+
+        // marks sheet for signature: own department only, both members' marks, average, total and signature lines
+        $sheet = $this->xlsxSheets($this->as($p1)->get($this->base."/panel/{$this->phy->id}/marks-sheet")->assertOk())['Marks for signature'];
+        $head = $sheet[0];
+        $this->assertSame(['S.No', 'Name', 'Application no', 'CUET no', 'Residence', 'Email', 'Mobile', 'Course', 'Category', 'Attendance', 'CUET (85%)'], array_slice($head, 0, 11));
+        $this->assertContains($p1->name.' (out of 15)', $head);
+        $this->assertSame(['Interview (15%)', 'Total (100)', 'Candidate signature'], array_slice($head, -3));
+        $asha_row = collect($sheet)->first(fn ($r) => ($r[2] ?? null) === $asha->application_no);
+        $row = array_combine($head, $asha_row);
+        $this->assertSame('Asha', $row['Name']);
+        $this->assertEquals(12.75, $row['Interview (15%)']);
+        $this->assertEquals(round((float) $letter->cuet_part + 12.75, 2), $row['Total (100)']);
+        $this->assertStringContainsString('Signature: ____', collect($sheet)->flatten()->implode(' '));
+        $this->as($ecoPanel)->get($this->base."/panel/{$this->phy->id}/marks-sheet")->assertForbidden();
+        $this->as($p1)->get($this->base.'/panel?course='.$this->phy->id)->assertOk()->assertSee('Marks sheet for signature');
 
         // Excel list of letters, per course and for all courses
         $sheets = $this->xlsxSheets($this->as($admin)->get($this->base.'/interviews/export?course='.$this->phy->id)->assertOk());

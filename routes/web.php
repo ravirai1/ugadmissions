@@ -322,6 +322,7 @@ Route::prefix(config('admissions.admin_path'))->name('admin.')->group(function (
         Route::middleware('role:'.Roles::ADMIN.','.Roles::INTERVIEW_PANEL)->prefix('panel')->name('panel.')->controller(Admin\PanelController::class)->group(function () {
             Route::get('/', 'index')->name('index');
             Route::post('/{course}', 'save')->name('save')->whereNumber('course');
+            Route::get('/{course}/marks-sheet', 'export')->name('export')->whereNumber('course');
         });
 
         Route::middleware('role:'.Roles::SUPER_ADMIN)->prefix('security')->name('security.')->group(function () {

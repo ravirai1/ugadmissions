@@ -2,13 +2,16 @@
 
 namespace App\Services;
 
+use App\Models\ApplicationCourse;
 use App\Models\CallLetter;
 use App\Models\Course;
+use App\Models\Scrutiny;
 use Illuminate\Support\Collection;
 
 /**
  * Merit lists. Total 100 = CUET part (85) + interview part (15).
- * - CUET part: verified CUET score (from academic scrutiny) / maximum for the papers counted x 85.
+ * - CUET part: verified CUET score (from academic scrutiny) / maximum for the papers counted x 85, saved on the
+ *   call letter when it is issued.
  * - Interview part: average of the panel members' marks out of 15.
  * Ties: higher CUET part, then higher Class 12 %, then the older applicant (earlier date of birth), then application number.
  * Only candidates marked present with at least one panel mark are ranked.
@@ -59,9 +62,10 @@ class MeritService
         $app = $l->application;
         $choice = $l->choice;
         $scrutiny = $app->scrutinies->first(fn ($s) => $s->type === 'academic' && $s->application_course_id === $choice->id);
-        $raw = (float) ($scrutiny?->verified_cuet_score ?? $choice->cuet_score);
-        $max = max(1, count($choice->papers ?? [])) * (int) config('admissions.merit.cuet_paper_max', 250);
-        $cuet = round(min($raw, $max) / $max * self::cuetWeight(), 2);
+        // the CUET part saved when the call letter was issued; letters from before that change are worked out now
+        ['raw' => $raw, 'max' => $max, 'part' => $cuet] = $l->cuet_part !== null
+            ? ['raw' => (float) $l->cuet_raw, 'max' => (int) $l->cuet_max, 'part' => (float) $l->cuet_part]
+            : self::cuetPart($choice, $scrutiny);
         $interview = $l->interviewScore() ?? 0.0;
 
         return [
@@ -81,6 +85,21 @@ class MeritService
             'class12' => (float) ($scrutiny?->verified_class12_percent ?? $app->class12Percentage() ?? 0.0), // verified by the department
             'dob' => $app->dob?->format('Y-m-d') ?? '9999-12-31',
         ];
+    }
+
+    /**
+     * CUET part of merit for one course choice: verified CUET total (from academic scrutiny, else as entered)
+     * over the maximum for the papers counted, times the CUET weight.
+     *
+     * @return array{raw: float, max: int, part: float}
+     */
+    public static function cuetPart(ApplicationCourse $choice, ?Scrutiny $scrutiny = null): array
+    {
+        $scrutiny ??= Scrutiny::where('type', Scrutiny::ACADEMIC)->where('application_course_id', $choice->id)->first();
+        $raw = (float) ($scrutiny?->verified_cuet_score ?? $choice->cuet_score);
+        $max = max(1, count($choice->papers ?? [])) * (int) config('admissions.merit.cuet_paper_max', 250);
+
+        return ['raw' => $raw, 'max' => $max, 'part' => round(min($raw, $max) / $max * self::cuetWeight(), 2)];
     }
 
     /** Sort order: total, CUET part, Class 12 %, older first, application number. */

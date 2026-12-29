@@ -16,7 +16,13 @@
                     @forelse ($dates as $d)<option value="{{ $d }}" @selected($d === $date)>{{ \Illuminate\Support\Carbon::parse($d)->format('d M Y') }}</option>@empty<option value="">No interviews yet</option>@endforelse
                 </select>
             </div>
-            <div class="col-md-2"><button class="btn btn-primary btn-sm" type="submit">Show</button></div>
+            <div class="col d-flex gap-2 align-items-start">
+                <button class="btn btn-primary btn-sm" type="submit">Show</button>
+                @if ($course && $date)
+                    <a href="{{ route('admin.panel.export', [$course, 'date' => $date]) }}" class="btn btn-success btn-sm ms-auto"><i class="fas fa-file-excel me-1"></i>Marks sheet for signature (this date)</a>
+                    <a href="{{ route('admin.panel.export', $course) }}" class="btn btn-outline-success btn-sm"><i class="fas fa-file-excel me-1"></i>All dates</a>
+                @endif
+            </div>
         </form>
 
         <p class="small text-muted">Enter your own marks out of <strong>{{ $max }}</strong> (half marks allowed) for each candidate marked present. Each panel member's marks are kept separately and the merit list uses the average: CUET (85) + interview ({{ $max }}) = 100.</p>
