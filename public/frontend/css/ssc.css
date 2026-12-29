@@ -89,3 +89,17 @@
 /* Header account icons */
 .ssc-user-icons .btn-icon { width: 42px; height: 42px; padding: 0; display: inline-flex; align-items: center; justify-content: center; border-radius: 50%; }
 .ssc-user-icons .dropdown-menu { min-width: 220px; }
+
+/* CUET page */
+.ssc-cuet-headline { background: linear-gradient(135deg, var(--bs-primary, #7a1e2c), #3b0d14); border-radius: 6px; }
+.ssc-cuet-tile { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: .5rem; height: 100%; padding: 1.25rem .75rem; border: 1px solid #dee2e6; border-radius: 6px; text-align: center; color: inherit; font-weight: 600; transition: box-shadow .2s, transform .2s; }
+.ssc-cuet-tile i { font-size: 1.6rem; color: var(--bs-primary); }
+.ssc-cuet-tile:hover { box-shadow: 0 .5rem 1rem rgba(0,0,0,.08); transform: translateY(-2px); }
+.ssc-cuet-item { border-color: var(--bs-primary) !important; }
+.ssc-cuet-timeline { position: relative; margin-left: .5rem; border-left: 2px solid #dee2e6; }
+.ssc-cuet-step { position: relative; padding: 0 0 1.1rem 1.25rem; }
+.ssc-cuet-step::before { content: ""; position: absolute; left: -7px; top: .3rem; width: 12px; height: 12px; border-radius: 50%; background: #adb5bd; border: 2px solid #fff; }
+.ssc-cuet-upcoming::before { background: #198754; }
+.ssc-cuet-today::before { background: #c0392b; }
+.ssc-cuet-done { color: #6c757d; }
+@media (prefers-reduced-motion: reduce) { .ssc-cuet-tile { transition: none; } .ssc-cuet-tile:hover { transform: none; } }
