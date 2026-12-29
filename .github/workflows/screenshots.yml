@@ -27,6 +27,7 @@ jobs:
           cp .env.example .env
           php artisan key:generate
           touch database/demo.sqlite
+          sed -i -E '/^(APP_URL|DB_CONNECTION|DB_DATABASE|SESSION_DRIVER|SESSION_SECURE_COOKIE|CACHE_STORE|QUEUE_CONNECTION|MAIL_MAILER|ADMIN_OTP_ENABLED)=/d' .env
           cat >> .env <<ENV
           APP_URL=http://127.0.0.1:8000
           DB_CONNECTION=sqlite
