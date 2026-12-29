@@ -3,7 +3,7 @@
 namespace Tests\Feature;
 
 use App\Models\User;
-use Illuminate\Auth\Notifications\VerifyEmail;
+use App\Notifications\ApplicantVerifyEmail;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Notification;
 use Tests\TestCase;
@@ -22,11 +22,11 @@ class ResendVerificationTest extends TestCase
 
         $this->post('/email/resend', ['email' => 'New@Example.com', 'captcha' => 'test-pass'])
             ->assertSessionHas('status', fn ($s) => str_contains($s, 'new verification link has been sent'));
-        Notification::assertSentToTimes($user, VerifyEmail::class, 1);
+        Notification::assertSentToTimes($user, ApplicantVerifyEmail::class, 1);
 
         // a second request within 2 minutes does not send another email
         $this->post('/email/resend', ['email' => 'new@example.com', 'captcha' => 'test-pass'])->assertSessionHas('status');
-        Notification::assertSentToTimes($user, VerifyEmail::class, 1);
+        Notification::assertSentToTimes($user, ApplicantVerifyEmail::class, 1);
     }
 
     public function test_unknown_or_verified_emails_get_the_same_message_and_no_email(): void
