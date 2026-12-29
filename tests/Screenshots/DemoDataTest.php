@@ -40,8 +40,8 @@ class DemoDataTest extends TestCase
     {
         $this->fillToCourses();
         $this->go('courses', ['csas_application_no' => 'DU27'.random_int(100000, 999999), 'residence' => '1', 'courses' => [
-            Course::where('code', 'BSC-PHY')->value('id') => ['selected' => 1, 'du_preference' => 1, 'language' => $this->sub('ENG'), 'combination' => 'PCM (Physics, Chemistry, Mathematics)'],
-            Course::where('code', 'BA-ECO')->value('id') => ['selected' => 1, 'du_preference' => 2, 'jmc_preference' => 1, 'language' => $this->sub('ENG'), 'domains' => [$this->sub('MAT'), $this->sub('ECO')]],
+            Course::where('code', 'BSC-PHY')->value('id') => ['selected' => 1, 'du_preference' => 2, 'language' => $this->sub('ENG'), 'combination' => 'PCM (Physics, Chemistry, Mathematics)'],
+            Course::where('code', 'BA-ECO')->value('id') => ['selected' => 1, 'du_preference' => 3, 'jmc_preference' => 1, 'language' => $this->sub('ENG'), 'domains' => [$this->sub('MAT'), $this->sub('ECO')]],
         ]])->assertSessionHasNoErrors();
 
         $app = Application::where('user_id', $this->user->id)->first();
