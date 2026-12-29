@@ -110,7 +110,8 @@ async function logout(context) {
   await shot(page, 'admin-dashboard');
   for (const [path, name] of [
     ['applications', 'admin-applications'],
-    ['scrutiny', 'admin-scrutiny'],
+    ['scrutiny/overview', 'admin-scrutiny-overview'],
+    ['scrutiny/academic', 'admin-academic-scrutiny'],
     ['payments', 'admin-payments'],
     ['settings/fees', 'admin-fees-and-gateways'],
     ['cuet', 'admin-cuet-page'],
@@ -121,6 +122,13 @@ async function logout(context) {
     ['staff', 'admin-staff-accounts'],
   ]) {
     await go(page, `/${ADMIN}/${path}`, name);
+    if (name === 'admin-academic-scrutiny') {
+      const item = page.locator('a[href*="/scrutiny/item/"]').first();
+      if (await item.count()) {
+        await page.goto(await item.getAttribute('href'), { waitUntil: 'networkidle' });
+        await shot(page, 'admin-scrutiny-review');
+      }
+    }
   }
   await page.goto(`${BASE}/${ADMIN}/applications`, { waitUntil: 'networkidle' });
   const appLink = page.locator('table a[href*="/applications/"]').first();
