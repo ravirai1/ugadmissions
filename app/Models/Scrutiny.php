@@ -114,7 +114,7 @@ class Scrutiny extends Model
     public function statusLabel(): string
     {
         if ($this->type === self::RELIGIOUS && $this->status === self::REJECTED) {
-            return 'Not accepted – treated as General';
+            return 'Rejected';
         }
 
         return self::STATUSES[$this->status] ?? $this->status;

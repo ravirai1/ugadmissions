@@ -86,7 +86,8 @@ class Application extends Model
      */
     public function religiousCleared(): bool
     {
-        return ! $this->isChristian() || ($this->religiousScrutiny()?->isDecided() ?? false);
+        // Both scrutinies must pass: a Christian applicant whose religious scrutiny is rejected gets no call letter.
+        return ! $this->isChristian() || $this->religiousScrutiny()?->status === Scrutiny::APPROVED;
     }
 
     /**
@@ -117,7 +118,7 @@ class Application extends Model
         return $rel?->status === Scrutiny::APPROVED && $rel->verified_cst !== null ? $rel->verified_cst : (bool) $this->is_cst;
     }
 
-    /** Eligible for the interview of a course: paid, academic scrutiny approved for it, religious part settled. */
+    /** Eligible for the interview of a course: paid, academic scrutiny approved for it and (Christian categories) religious scrutiny approved. */
     public function eligibleForInterview(ApplicationCourse $choice): bool
     {
         $academic = $this->scrutinies->first(fn ($s) => $s->type === Scrutiny::ACADEMIC && $s->application_course_id === $choice->id);

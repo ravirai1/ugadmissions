@@ -14,6 +14,7 @@ use App\Notifications\AppealDecided;
 use App\Notifications\AppealReceived;
 use App\Notifications\QueryRaised;
 use App\Notifications\QueryReminder;
+use App\Services\InterviewService;
 use App\Services\Payments\GatewayResult;
 use App\Services\Payments\PaymentService;
 use App\Services\ScrutinyService;
@@ -309,16 +310,15 @@ class ScrutinyTest extends TestCase
         $this->assertSame('CNI', $app->christian_subcategory, 'applicant data unchanged');
         $this->assertTrue($app->eligibleForInterview($phyChoice->applicationCourse->refresh()));
 
-        // only the TFA admin can reject; then the applicant competes as General
+        // only the TFA admin can reject; a rejected religious scrutiny means no call letter
         $this->as($relStaff)->post($relUrl, ['action' => 'rejected', 'remarks' => 'x'])->assertForbidden();
         $tfa = $this->staff(Roles::TFA);
         $this->as($tfa)->post("$this->base/scrutiny/item/{$rel->id}/reopen");
         $this->as($tfa)->post($relUrl, ['action' => 'rejected', 'remarks' => 'Baptism certificate not genuine.'])->assertSessionHasNoErrors();
         $app->refresh()->load('scrutinies');
-        $this->assertSame('UR', $app->meritCategory());
-        $this->assertTrue($app->religiousCleared());
-
-        $this->actingAs($this->user)->get('/applicant/dashboard')->assertSee('Not accepted – treated as General');
+        $this->assertFalse($app->religiousCleared());
+        $this->assertFalse($app->eligibleForInterview($phyChoice->applicationCourse->refresh()), 'both scrutinies must pass');
+        $this->assertCount(0, app(InterviewService::class)->eligible($phyChoice->applicationCourse->course));
     }
 
     private function rejected(): array
