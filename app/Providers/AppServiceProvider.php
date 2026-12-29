@@ -2,33 +2,20 @@
 
 namespace App\Providers;
 
-use App\Services\Payments\FakeGateway;
+use App\Services\Payments\GatewayManager;
 use App\Services\Payments\PaymentGateway;
-use App\Services\Payments\SbiEpayCrypto;
-use App\Services\Payments\SbiEpayGateway;
 use Illuminate\Cache\RateLimiting\Limit;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Support\ServiceProvider;
-use RuntimeException;
 
 class AppServiceProvider extends ServiceProvider
 {
     public function register(): void
     {
-        $this->app->singleton(PaymentGateway::class, function ($app) {
-            $cfg = config('payment.sbi_epay');
-
-            if ($cfg['driver'] === 'fake') {
-                if ($app->environment('production')) {
-                    throw new RuntimeException('The fake payment gateway cannot be used in production. Set SBI_EPAY_DRIVER=sbi.');
-                }
-
-                return new FakeGateway;
-            }
-
-            return new SbiEpayGateway($cfg, new SbiEpayCrypto((string) $cfg['key'], (string) $cfg['cipher']));
-        });
+        $this->app->singleton(GatewayManager::class);
+        // The SBI ePay gateway, for code that needs one specific gateway; payments use GatewayManager.
+        $this->app->bind(PaymentGateway::class, fn ($app) => $app->make(GatewayManager::class)->for('sbi_epay'));
     }
 
     public function boot(): void

@@ -33,7 +33,7 @@
             ['fa-user-plus', 'Register', 'Sign up with your name, email, mobile number and CUET 2027 application number. Verify your email.'],
             ['fa-edit', 'Fill the Form', 'Personal details, category, Class 10 & 12 marks, CUET scores, course choices and statements.'],
             ['fa-upload', 'Upload Documents', 'Photograph, signature and certificates in JPG/PNG or PDF format.'],
-            ['fa-rupee-sign', 'Pay Online', 'Pay the application fee securely through SBI ePay.'],
+            ['fa-rupee-sign', 'Pay Online', 'Pay the application fee securely through SBI ePay or BillDesk.'],
             ['fa-clipboard-check', 'Track Status', 'Follow scrutiny, interview call letters and results on your dashboard.'],
         ] as $i => [$icon, $title, $text])
             <div class="col-lg col-md-6">

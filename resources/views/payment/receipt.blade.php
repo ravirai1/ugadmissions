@@ -40,7 +40,8 @@
         <tr><th>Email / Mobile</th><td>{{ $app->user->email }} / +91 {{ $app->user->mobile }}</td></tr>
         <tr><th>Payment for</th><td>{{ $payment->purposeLabel() }}</td></tr>
         <tr><th>Order no.</th><td>{{ $payment->order_no }}</td></tr>
-        <tr><th>SBI ePay reference</th><td>{{ $payment->gateway_ref ?: '–' }}</td></tr>
+        <tr><th>Paid through</th><td>{{ $payment->gatewayLabel() }}</td></tr>
+        <tr><th>{{ $payment->gatewayLabel() }} reference</th><td>{{ $payment->gateway_ref ?: '–' }}</td></tr>
         <tr><th>Bank reference</th><td>{{ $payment->bank_ref ?: '–' }}</td></tr>
         <tr><th>Payment mode</th><td>{{ $payment->pay_mode ?: '–' }}</td></tr>
         <tr><th>Paid on</th><td>{{ $ist($payment->paid_at) }}</td></tr>

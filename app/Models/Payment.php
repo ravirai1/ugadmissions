@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Services\Payments\GatewayManager;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
@@ -30,7 +31,7 @@ class Payment extends Model
     ];
 
     protected $fillable = [
-        'application_id', 'order_no', 'purpose', 'items', 'amount', 'status', 'is_duplicate', 'gateway_ref', 'bank_ref',
+        'application_id', 'order_no', 'gateway', 'purpose', 'items', 'amount', 'status', 'is_duplicate', 'gateway_ref', 'bank_ref',
         'pay_mode', 'gateway_status', 'gateway_reason', 'receipt_no', 'paid_at', 'last_checked_at', 'check_count', 'initiated_ip',
     ];
 
@@ -43,6 +44,11 @@ class Payment extends Model
             'paid_at' => 'datetime',
             'last_checked_at' => 'datetime',
         ];
+    }
+
+    public function gatewayLabel(): string
+    {
+        return GatewayManager::label($this->gateway);
     }
 
     public function application(): BelongsTo

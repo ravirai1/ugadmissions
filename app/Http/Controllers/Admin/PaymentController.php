@@ -6,6 +6,7 @@ use App\Http\Controllers\Controller;
 use App\Models\AuditLog;
 use App\Models\Payment;
 use App\Models\PrintLog;
+use App\Services\Payments\GatewayManager;
 use App\Services\Payments\PaymentService;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\Request;
@@ -30,6 +31,8 @@ class PaymentController extends Controller
                 'duplicates' => Payment::where('is_duplicate', true)->count(),
             ],
             'purposes' => Payment::PURPOSES,
+            'gatewayLabels' => GatewayManager::LABELS,
+            'byGateway' => Payment::where('status', Payment::SUCCESS)->selectRaw('gateway, count(*) as n, sum(amount) as total')->groupBy('gateway')->get()->keyBy('gateway'),
         ]);
     }
 
@@ -38,7 +41,7 @@ class PaymentController extends Controller
         return view('admin.payments.show', ['payment' => $payment->load('application.user', 'events.admin')]);
     }
 
-    /** "Check with SBI" for one payment (any time, unlike applicants who wait 45 minutes). */
+    /** "Check with gateway" for one payment (any time, unlike applicants who wait 45 minutes). */
     public function check(Request $request, Payment $payment)
     {
         $before = $payment->status;
@@ -47,8 +50,8 @@ class PaymentController extends Controller
 
         return back()->with('status', "{$payment->order_no}: ".match ($payment->status) {
             Payment::SUCCESS => "confirmed as paid. Receipt {$payment->receipt_no}.",
-            Payment::FAILED => 'SBI reports the payment as not successful.',
-            default => 'SBI has not confirmed this payment yet.',
+            Payment::FAILED => $payment->gatewayLabel().' reports the payment as not successful.',
+            default => $payment->gatewayLabel().' has not confirmed this payment yet.',
         });
     }
 
@@ -65,7 +68,7 @@ class PaymentController extends Controller
         }
         AuditLog::record('payment.check_pending', null, ['checked' => $list->count(), 'confirmed' => $ok]);
 
-        return back()->with('status', "Checked {$list->count()} unconfirmed payment(s) with SBI; {$ok} confirmed as paid and receipts generated.");
+        return back()->with('status', "Checked {$list->count()} unconfirmed payment(s) with the gateways; {$ok} confirmed as paid and receipts generated.");
     }
 
     public function receipt(Payment $payment)
@@ -79,19 +82,19 @@ class PaymentController extends Controller
     /** CSV (opens in Excel) of the filtered list. */
     public function export(Request $request): StreamedResponse
     {
-        AuditLog::record('payment.export', null, $request->only('status', 'purpose', 'q', 'from', 'to', 'duplicates'));
+        AuditLog::record('payment.export', null, $request->only('status', 'gateway', 'purpose', 'q', 'from', 'to', 'duplicates'));
         $query = $this->filtered($request)->with('application.user')->orderBy('id');
 
         return response()->streamDownload(function () use ($query) {
             $out = fopen('php://output', 'w');
             fwrite($out, "\xEF\xBB\xBF"); // UTF-8 BOM so Excel shows ₹ and names correctly
-            fputcsv($out, ['Order no', 'Receipt no', 'Application no', 'Name', 'CUET no', 'Email', 'Mobile', 'Purpose', 'Amount', 'Status', 'Duplicate', 'SBI ref', 'Bank ref', 'Mode', 'Initiated (IST)', 'Paid (IST)']);
+            fputcsv($out, ['Order no', 'Receipt no', 'Application no', 'Name', 'CUET no', 'Email', 'Mobile', 'Gateway', 'Purpose', 'Amount', 'Status', 'Duplicate', 'Gateway ref', 'Bank ref', 'Mode', 'Initiated (IST)', 'Paid (IST)']);
             $query->chunk(500, function ($rows) use ($out) {
                 foreach ($rows as $p) {
                     $u = $p->application?->user;
                     fputcsv($out, array_map([$this, 'csvSafe'], [
                         $p->order_no, $p->receipt_no, $p->application?->application_no, $u?->name, $u?->cuet_no, $u?->email, $u?->mobile,
-                        $p->purposeLabel(), $p->amount, $p->status, $p->is_duplicate ? 'Yes' : 'No', $p->gateway_ref, $p->bank_ref, $p->pay_mode,
+                        $p->gatewayLabel(), $p->purposeLabel(), $p->amount, $p->status, $p->is_duplicate ? 'Yes' : 'No', $p->gateway_ref, $p->bank_ref, $p->pay_mode,
                         $p->created_at?->timezone('Asia/Kolkata')->format('d-m-Y H:i'), $p->paid_at?->timezone('Asia/Kolkata')->format('d-m-Y H:i'),
                     ]));
                 }
@@ -116,6 +119,9 @@ class PaymentController extends Controller
             $s === 'unconfirmed'
                 ? $q->whereIn('status', [Payment::INITIATED, Payment::PENDING])
                 : $q->where('status', $s);
+        }
+        if (($g = $request->query('gateway')) && isset(GatewayManager::LABELS[$g])) {
+            $q->where('gateway', $g);
         }
         if (($p = $request->query('purpose')) && isset(Payment::PURPOSES[$p])) {
             $q->where('purpose', $p);

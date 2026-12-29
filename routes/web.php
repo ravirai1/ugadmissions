@@ -113,14 +113,16 @@ Route::get('/query/{query}/{token}', [Applicant\QueryController::class, 'showByL
 Route::post('/query/{query}/{token}', [Applicant\QueryController::class, 'replyByLink'])->middleware('throttle:app-upload')->name('query.reply')->whereNumber('query');
 
 /*
-| SBI ePay callbacks (CSRF-exempt; trusted only after decrypting and checking with SBI's status API)
+| SBI ePay and BillDesk callbacks (CSRF-exempt; trusted only after decrypting / verifying the signature and checking with the gateway's status API)
 */
 Route::prefix('payment')->name('payment.')->controller(Applicant\PaymentController::class)->group(function () {
     Route::post('/sbi/response', 'response')->middleware('throttle:pay-gateway')->name('sbi.response');
     Route::post('/sbi/push', 'push')->middleware('throttle:pay-gateway')->name('sbi.push');
+    Route::post('/billdesk/response', 'billdeskResponse')->middleware('throttle:pay-gateway')->name('billdesk.response');
+    Route::post('/billdesk/webhook', 'billdeskWebhook')->middleware('throttle:pay-gateway')->name('billdesk.webhook');
     Route::get('/result/{payment}', 'result')->middleware('signed')->name('result')->whereNumber('payment');
 
-    if (config('payment.sbi_epay.driver') === 'fake' && ! app()->environment('production')) {
+    if ((config('payment.sbi_epay.driver') === 'fake' || config('payment.billdesk.driver') === 'fake') && ! app()->environment('production')) {
         Route::post('/fake', 'fakePage')->name('fake');
         Route::post('/fake/complete', 'fakeComplete')->name('fake.complete');
     }
@@ -198,6 +200,7 @@ Route::prefix(config('admissions.admin_path'))->name('admin.')->group(function (
         Route::middleware('role:'.Roles::SUPER_ADMIN)->group(function () {
             Route::get('/settings/fees', [Admin\SettingsController::class, 'fees'])->name('settings.fees');
             Route::put('/settings/fees', [Admin\SettingsController::class, 'updateFees'])->name('settings.fees.update');
+            Route::put('/settings/gateways', [Admin\SettingsController::class, 'updateGateways'])->name('settings.gateways.update');
 
             Route::controller(Admin\EmailController::class)->prefix('email')->name('email.')->group(function () {
                 Route::get('/', 'index')->name('index');

@@ -171,7 +171,7 @@
                     <p class="small mb-2">Today: <strong>₹{{ number_format($payments['today']) }}</strong> ·
                         <a href="{{ route('admin.payments.index', ['status' => 'unconfirmed']) }}">Unconfirmed &gt; {{ config('payment.status_check_after_minutes') }} min: <strong>{{ $payments['unconfirmed'] }}</strong></a> ·
                         <a href="{{ route('admin.payments.index', ['duplicates' => 1]) }}">Duplicates: <strong>{{ $payments['duplicates'] }}</strong></a></p>
-                    <form method="POST" action="{{ route('admin.payments.check-pending') }}">@csrf<button class="btn btn-warning btn-sm" type="submit"><i class="fas fa-sync me-1"></i>Check payment status with SBI</button></form>
+                    <form method="POST" action="{{ route('admin.payments.check-pending') }}">@csrf<button class="btn btn-warning btn-sm" type="submit"><i class="fas fa-sync me-1"></i>Check payment status with the gateways</button></form>
                 </div>
             </div>
         </div>

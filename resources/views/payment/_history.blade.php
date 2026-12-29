@@ -11,7 +11,7 @@
                 @foreach ($payments as $p)
                     <tr>
                         <td class="text-nowrap">{{ $p->created_at->timezone('Asia/Kolkata')->format('d M Y, h:i A') }}</td>
-                        <td>{{ $p->order_no }}@if ($p->gateway_ref)<br><span class="text-muted">SBI ref. {{ $p->gateway_ref }}</span>@endif</td>
+                        <td>{{ $p->order_no }}<br><span class="text-muted">{{ $p->gatewayLabel() }}@if ($p->gateway_ref) ref. {{ $p->gateway_ref }}@endif</span></td>
                         <td>{{ $p->purposeLabel() }}</td>
                         <td class="text-end">{{ number_format((float) $p->amount, 2) }}</td>
                         <td>
@@ -22,7 +22,7 @@
                             @if ($p->check_count)<div class="text-muted">Checked {{ $p->check_count }} {{ \Illuminate\Support\Str::plural('time', $p->check_count) }}, last {{ $p->last_checked_at?->timezone('Asia/Kolkata')->format('d M, h:i A') }}</div>@endif
                             @if ($p->events->isNotEmpty())
                                 <details class="mt-1">
-                                    <summary class="text-primary">SBI updates ({{ $p->events->count() }})</summary>
+                                    <summary class="text-primary">Gateway updates ({{ $p->events->count() }})</summary>
                                     <ul class="list-unstyled mb-0 mt-1">
                                         @foreach ($p->events as $e)
                                             <li class="border-start ps-2 mb-1">
