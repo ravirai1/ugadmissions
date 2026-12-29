@@ -6,6 +6,7 @@ use App\Models\Admin;
 use App\Models\BlockedIp;
 use App\Models\User;
 use App\Notifications\AdminOtp;
+use App\Services\LoginGuard;
 use App\Support\Roles;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Notification;
@@ -62,14 +63,26 @@ class AdminAuthTest extends TestCase
     {
         $admin = $this->makeAdmin();
 
+        // different login ids from one network (one id alone is locked after 3, see the account lock test)
         for ($i = 0; $i < 5; $i++) {
-            $this->post("$this->base/login", ['email' => $admin->email, 'password' => 'nope', 'captcha' => 'test-pass'])
+            $this->post("$this->base/login", ['email' => "guess$i@ststephens.edu", 'password' => 'nope', 'captcha' => 'test-pass'])
                 ->assertSessionHasErrors('email');
         }
 
         $this->assertTrue(BlockedIp::active()->where('guard', 'admin')->exists());
         $this->post("$this->base/login", ['email' => $admin->email, 'password' => 'Str0ng@Passw0rd', 'captcha' => 'test-pass'])
             ->assertStatus(429);
+    }
+
+    public function test_staff_account_is_locked_after_three_wrong_passwords(): void
+    {
+        $admin = $this->makeAdmin();
+        foreach (range(1, 3) as $i) {
+            $this->withServerVariables(['REMOTE_ADDR' => "10.1.0.$i"])->post("$this->base/login", ['email' => $admin->email, 'password' => 'nope', 'captcha' => 'test-pass']);
+        }
+        $this->withServerVariables(['REMOTE_ADDR' => '10.1.0.9'])->post("$this->base/login", ['email' => $admin->email, 'password' => 'Str0ng@Passw0rd', 'captcha' => 'test-pass'])
+            ->assertSessionHasErrors(['email' => app(LoginGuard::class)->lockedMessage()]);
+        $this->assertGuest('admin');
     }
 
     public function test_inactive_admin_cannot_log_in(): void
@@ -82,6 +95,16 @@ class AdminAuthTest extends TestCase
     public function test_applicant_session_cannot_reach_admin_panel(): void
     {
         $this->actingAs(User::factory()->create())->get("$this->base")->assertRedirect(route('admin.login'));
+    }
+
+    public function test_staff_passwords_need_twelve_characters(): void
+    {
+        $admin = $this->makeAdmin();
+        $as = fn () => $this->actingAs($admin, 'admin')->withSession(['admin_otp_verified' => true, 'admin_last_activity' => time()]);
+        $as()->put("$this->base/password", ['current_password' => 'Str0ng@Passw0rd', 'password' => 'Short@123', 'password_confirmation' => 'Short@123'])
+            ->assertSessionHasErrors('password');
+        $as()->put("$this->base/password", ['current_password' => 'Str0ng@Passw0rd', 'password' => 'Longer@Pass2027', 'password_confirmation' => 'Longer@Pass2027'])
+            ->assertSessionHasNoErrors()->assertRedirect(route('admin.dashboard'));
     }
 
     public function test_must_change_password_is_enforced(): void

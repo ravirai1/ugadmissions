@@ -11,6 +11,7 @@ use Illuminate\Foundation\Configuration\Exceptions;
 use Illuminate\Foundation\Configuration\Middleware;
 use Illuminate\Http\Request;
 use Illuminate\Session\Middleware\AuthenticateSession;
+use Illuminate\Session\TokenMismatchException;
 
 return Application::configure(basePath: dirname(__DIR__))
     ->withRouting(
@@ -43,6 +44,12 @@ return Application::configure(basePath: dirname(__DIR__))
         $middleware->validateCsrfTokens(except: ['payment/sbi/response', 'payment/sbi/push', 'payment/billdesk/response', 'payment/billdesk/webhook', 'payment/fake', 'webhooks/ses']);
     })
     ->withExceptions(function (Exceptions $exceptions): void {
+        // a forged or expired form is saved on the threats page; the visitor still gets the normal 419 page
+        $exceptions->render(function (TokenMismatchException $e, Request $request) {
+            app(DetectAttacks::class)->noteCsrf($request);
+
+            return null;
+        });
         $exceptions->shouldRenderJsonWhen(
             fn (Request $request) => $request->is('api/*') || $request->expectsJson(),
         );

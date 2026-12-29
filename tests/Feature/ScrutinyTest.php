@@ -14,6 +14,7 @@ use App\Notifications\AppealDecided;
 use App\Notifications\AppealReceived;
 use App\Notifications\QueryRaised;
 use App\Notifications\QueryReminder;
+use App\Services\InterviewService;
 use App\Services\Payments\GatewayResult;
 use App\Services\Payments\PaymentService;
 use App\Services\ScrutinyService;
@@ -109,6 +110,17 @@ class ScrutinyTest extends TestCase
         $rel = $this->staff(Roles::RELIGIOUS);
         $this->as($rel)->get("$this->base/scrutiny/religious")->assertOk()->assertSee('SSC27000001');
         $this->as($rel)->get("$this->base/scrutiny/academic")->assertForbidden();
+
+        // Excel export follows the same scope: the physics department sees only its own course
+        $sheets = $this->xlsxSheets($this->as($phy)->get("$this->base/scrutiny/academic/export?status=all")->assertOk());
+        $this->assertCount(2, $sheets['Scrutiny'], 'header + one physics record');
+        $row = array_combine($sheets['Scrutiny'][0], $sheets['Scrutiny'][1]);
+        $this->assertSame('B.Sc. (Hons.) Physics', $row['Course']);
+        $this->assertSame('Pending', $row['Status']);
+        $this->assertSame('SSC27000001', $row['Application no']);
+        $this->assertSame('B.Sc. (Hons.) Physics', $sheets['Status by course'][1][0]);
+        $this->assertSame(2, count($this->xlsxSheets($this->as($rel)->get("$this->base/scrutiny/religious/export")->assertOk())['Scrutiny']));
+        $this->as($rel)->get("$this->base/scrutiny/academic/export")->assertForbidden();
     }
 
     public function test_decision_rules_and_locking(): void
@@ -309,16 +321,15 @@ class ScrutinyTest extends TestCase
         $this->assertSame('CNI', $app->christian_subcategory, 'applicant data unchanged');
         $this->assertTrue($app->eligibleForInterview($phyChoice->applicationCourse->refresh()));
 
-        // only the TFA admin can reject; then the applicant competes as General
+        // only the TFA admin can reject; a rejected religious scrutiny means no call letter
         $this->as($relStaff)->post($relUrl, ['action' => 'rejected', 'remarks' => 'x'])->assertForbidden();
         $tfa = $this->staff(Roles::TFA);
         $this->as($tfa)->post("$this->base/scrutiny/item/{$rel->id}/reopen");
         $this->as($tfa)->post($relUrl, ['action' => 'rejected', 'remarks' => 'Baptism certificate not genuine.'])->assertSessionHasNoErrors();
         $app->refresh()->load('scrutinies');
-        $this->assertSame('UR', $app->meritCategory());
-        $this->assertTrue($app->religiousCleared());
-
-        $this->actingAs($this->user)->get('/applicant/dashboard')->assertSee('Not accepted – treated as General');
+        $this->assertFalse($app->religiousCleared());
+        $this->assertFalse($app->eligibleForInterview($phyChoice->applicationCourse->refresh()), 'both scrutinies must pass');
+        $this->assertCount(0, app(InterviewService::class)->eligible($phyChoice->applicationCourse->course));
     }
 
     private function rejected(): array
@@ -365,6 +376,8 @@ class ScrutinyTest extends TestCase
         $this->as($admin)->get("$this->base/appeals/{$appeal->id}")->assertOk()->assertDontSee('Save decision');
         $this->as($admin)->post("$this->base/appeals/{$appeal->id}/decide", ['outcome' => 'allowed', 'remarks' => 'Verified on the CBSE site.'])->assertForbidden();
         $this->as($this->staff(Roles::DEPARTMENT, $this->dept('BSC-PHY')))->get("$this->base/appeals")->assertForbidden();
+        $this->assertStringContainsString('My marksheet is genuine', $this->xlsxText($this->as($admin)->get("$this->base/appeals/export?status=pending")->assertOk()));
+        $this->as($this->staff(Roles::DEPARTMENT, $this->dept('BSC-PHY')))->get("$this->base/appeals/export")->assertForbidden();
 
         $this->as($tfa)->get("$this->base/appeals/{$appeal->id}")->assertOk()->assertSee('Save decision')->assertSee('verified copy issued by CBSE');
         $this->as($tfa)->post("$this->base/appeals/{$appeal->id}/decide", ['outcome' => 'allowed'])->assertSessionHasErrors('remarks');

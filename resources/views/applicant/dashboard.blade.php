@@ -65,8 +65,13 @@
         {{-- only while the interview is ahead, no result yet, and no seat already held in a course placed higher --}}
         @if ($l->interview_date->endOfDay()->isFuture() && ! $l->attendance && ! $offers->firstWhere('application_course_id', $l->application_course_id) && ! ($heldPrefTop !== null && $lPref > $heldPrefTop))
             <div class="alert alert-info d-flex flex-wrap align-items-center gap-2">
-                <div><strong>Called for interview:</strong> {{ $l->course->name }} on <strong>{{ $l->interview_date->format('d M Y') }}</strong>, report by {{ $l->reporting_time }}{{ $l->venue ? ' at '.$l->venue : '' }}. Bring a printed call letter and your photo ID.</div>
-                <a href="{{ route('applicant.call-letter', $l) }}" class="btn btn-sm btn-primary ms-auto"><i class="fa fa-download me-1"></i>Download call letter</a>
+                @if ($l->isOnline())
+                    <div><strong>Called for an online interview:</strong> {{ $l->course->name }} on <strong>{{ $l->interview_date->format('d M Y') }}</strong> at {{ $l->reporting_time }} ({{ $l->venue }}). The meeting link and instructions are on your call letter.</div>
+                    @if ($l->meeting_link)<a href="{{ $l->meeting_link }}" target="_blank" rel="noopener noreferrer" class="btn btn-sm btn-success ms-auto">Join interview</a>@endif
+                @else
+                    <div><strong>Called for interview:</strong> {{ $l->course->name }} on <strong>{{ $l->interview_date->format('d M Y') }}</strong>, report by {{ $l->reporting_time }}{{ $l->venue ? ' at '.$l->venue : '' }}. Bring a printed call letter and your photo ID.</div>
+                @endif
+                <a href="{{ route('applicant.call-letter', $l) }}" class="btn btn-sm btn-primary {{ $l->isOnline() && $l->meeting_link ? '' : 'ms-auto' }}"><i class="fa fa-download me-1"></i>Download call letter</a>
             </div>
         @endif
     @endforeach

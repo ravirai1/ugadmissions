@@ -10,6 +10,7 @@ use Illuminate\Http\Request;
 use Illuminate\Support\Arr;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Str;
+use Symfony\Component\HttpFoundation\IpUtils;
 use Symfony\Component\HttpFoundation\Response;
 
 /**
@@ -23,7 +24,9 @@ class DetectAttacks
 
     private const PATTERNS = [
         'sqli' => [
-            '/\bunion\b[\s(]+(all\s+|distinct\s+)?select\b/i',
+            // UNION SELECT followed by what an injection needs (NULL, numbers, @@vars, functions, * or a FROM), so a
+            // school called "Union Select School" is not refused
+            '/\bunion\b[\s(]+(all\s+|distinct\s+)?select\b\s*(null\b|\d|@@|\*|\w+\s*\(|[\w\s,.`"\']+?\bfrom\b)/i',
             '/[\'"`]\s*\)?\s*(or|and|\|\||&&)\s+[\'"`]?\w+[\'"`]?\s*(=|<>|!=|like)\s*[\'"`]?\w+/i',
             '/[\'"`]\s*\)?\s*(or|and)\s+\d+\s*=\s*\d+/i',
             '/\b(sleep|benchmark|pg_sleep)\s*\(\s*\d/i',
@@ -50,6 +53,12 @@ class DetectAttacks
         ],
     ];
 
+    /**
+     * Paths no visitor of this site has any reason to open: secrets, version control, other platforms' admin
+     * pages and server tools. One request for these blocks the IP straight away (see security.instant_block).
+     */
+    private const PROBE_HIGH = '#^/?(\.env|\.git|\.svn|\.hg|\.aws|\.ssh|\.ht|\.ds_store|\.vscode|\.idea|wp-|wordpress|xmlrpc\.php|phpmyadmin|pma/|myadmin|adminer|phpinfo|cgi-bin|server-status|server-info|actuator|telescope|_ignition|horizon|config\.(php|json|ya?ml|js)$|composer\.(json|lock)$|.*\.(sql|bak|old|swp|env)$|(backup|dump|db)\.(zip|tar|gz|sql))#i';
+
     private const PROBE_PATHS = '#^/?(\.env|\.git|\.svn|\.aws|\.ht|wp-|wordpress|xmlrpc\.php|phpmyadmin|pma|myadmin|adminer|phpinfo|vendor/|storage/|cgi-bin|server-status|actuator|\.well-known/security|.*\.(php\d?|phtml|asp|aspx|jsp|cgi|sql|bak|old|swp|zip|tar|gz)$)#i';
 
     private const SCANNERS = '/sqlmap|nikto|nmap|acunetix|wpscan|masscan|zgrab|nuclei|havij|dirbuster|gobuster|ffuf|wfuzz|w3af|netsparker|burpcollaborator|openvas/i';
@@ -73,18 +82,58 @@ class DetectAttacks
             abort(403, 'Your request was blocked for security reasons. If you think this is a mistake, contact the admissions office.');
         }
 
-        return $next($request);
+        $response = $next($request);
+        if ($response->getStatusCode() === 404) {
+            $this->countNotFound($request);
+        }
+
+        return $response;
     }
 
-    /** @return array{0: string, 1: ?string, 2: string}|null [type, field, sample] */
+    /**
+     * Bots that walk through lists of URLs show up as many "page not found" answers in a short time. Once an IP
+     * passes the limit it is treated like any other attack tool and blocked.
+     */
+    private function countNotFound(Request $request): void
+    {
+        $cfg = config('security.not_found');
+        if (! $cfg || ($cfg['max'] ?? 0) < 1) {
+            return;
+        }
+        $key = 'nf:'.$request->ip();
+        Cache::add($key, 0, now()->addMinutes($cfg['window_minutes']));
+        $n = Cache::increment($key);
+        if ($n === (int) $cfg['max']) {
+            $this->record($request, 'scan', null, "$n pages not found in {$cfg['window_minutes']} minutes, last /".ltrim($request->path(), '/'), true);
+        }
+    }
+
+    /** Saves a forged or expired form (CSRF token mismatch). Shown on the threats page; never blocks on its own. */
+    public function noteCsrf(Request $request): void
+    {
+        if (! config('security.detect_attacks')) {
+            return;
+        }
+        SecurityEvent::create([
+            'type' => 'csrf', 'ip' => (string) $request->ip(), 'method' => $request->method(),
+            'path' => Str::limit('/'.ltrim($request->path(), '/'), 255, ''),
+            'sample' => Str::limit('Referer: '.($request->headers->get('referer') ?: 'none'), 200, ''),
+            'user_agent' => Str::limit((string) $request->userAgent(), 255, ''),
+        ]);
+    }
+
+    /** @return array{0: string, 1: ?string, 2: string, 3?: bool}|null [type, field, sample, block at once] */
     private function inspect(Request $request): ?array
     {
         $path = '/'.ltrim($request->path(), '/');
+        if ($path !== '/index.php' && preg_match(self::PROBE_HIGH, ltrim($path, '/'))) {
+            return ['probe', null, $path, true];
+        }
         if ($path !== '/index.php' && preg_match(self::PROBE_PATHS, ltrim($path, '/'))) {
             return ['probe', null, $path];
         }
         if (preg_match(self::SCANNERS, (string) $request->userAgent())) {
-            return ['scanner', 'user-agent', (string) $request->userAgent()];
+            return ['scanner', 'user-agent', (string) $request->userAgent(), true];
         }
         if ($hit = $this->match($path, 'url')) {
             return $hit;
@@ -153,7 +202,7 @@ class DetectAttacks
         return $out;
     }
 
-    private function record(Request $request, string $type, ?string $field, string $sample): void
+    private function record(Request $request, string $type, ?string $field, string $sample, bool $instant = false): void
     {
         $ip = (string) $request->ip();
         $event = SecurityEvent::create([
@@ -168,11 +217,13 @@ class DetectAttacks
         logger()->warning('Attack attempt refused', ['type' => $type, 'ip' => $ip, 'path' => $event->path, 'field' => $field]);
 
         $cfg = config('security.auto_block');
-        $count = SecurityEvent::where('ip', $ip)->where('created_at', '>=', now()->subMinutes($cfg['window_minutes']))->count();
+        $count = SecurityEvent::where('ip', $ip)->where('type', '!=', 'csrf')->where('created_at', '>=', now()->subMinutes($cfg['window_minutes']))->count();
+        $instant = $instant && config('security.instant_block', true);
+        $trusted = $this->trusted($ip);
 
-        if ($count >= $cfg['max_events']) {
+        if (! $trusted && ($instant || $count >= $cfg['max_events'])) {
             BlockedIp::updateOrCreate(['ip' => $ip, 'guard' => self::SITE], [
-                'reason' => "$count attack attempts in {$cfg['window_minutes']} minutes (".(SecurityEvent::TYPES[$type] ?? $type).')',
+                'reason' => ($instant && $count < $cfg['max_events'] ? 'Blocked at once: ' : "$count attack attempts in {$cfg['window_minutes']} minutes: ").(SecurityEvent::TYPES[$type] ?? $type).' ('.Str::limit($sample, 80).')',
                 'blocked_until' => now()->addMinutes($cfg['block_minutes']),
                 'blocked_by' => null,
             ]);
@@ -180,17 +231,25 @@ class DetectAttacks
             $event->forceFill(['caused_block' => true])->save();
             $this->alerts->send('block:'.$ip, 'IP blocked after repeated attack attempts', [
                 'IP' => $ip,
-                'Attempts' => "$count in {$cfg['window_minutes']} minutes",
+                'Attempts' => "$count in {$cfg['window_minutes']} minutes".($instant ? ' (blocked at the first attempt of this kind)' : ''),
                 'Last attempt' => (SecurityEvent::TYPES[$type] ?? $type).' on '.$event->method.' '.$event->path,
                 'Blocked for' => $cfg['block_minutes'].' minutes',
             ], route('admin.security.threats', ['q' => $ip]));
         } elseif ($count === 1) {
             $this->alerts->send('attack:'.$ip, 'Attack attempt refused', [
-                'IP' => $ip,
+                'IP' => $ip.($trusted ? ' (trusted network, not blocked)' : ''),
                 'Type' => SecurityEvent::TYPES[$type] ?? $type,
                 'Request' => $event->method.' '.$event->path,
             ], route('admin.security.threats', ['q' => $ip]));
         }
+    }
+
+    /** IPs or ranges (CIDR) in security.trusted_ips, such as the college network, are never blocked automatically. */
+    private function trusted(string $ip): bool
+    {
+        $list = config('security.trusted_ips', []);
+
+        return $list && IpUtils::checkIp($ip, $list);
     }
 
     private function siteBlocked(string $ip): bool

@@ -12,6 +12,7 @@ use App\Models\Course;
 use App\Models\PrintLog;
 use App\Models\State;
 use App\Models\Subject;
+use App\Support\ApplicantExport;
 use App\Support\ApplicationAccess;
 use App\Support\Excel;
 use App\Support\Roles;
@@ -79,25 +80,24 @@ class ApplicationController extends Controller
 
     public function export(Request $request)
     {
-        $apps = $this->filtered($request)->with(['user', 'courses.course', 'curState', 'permState', 'domicileState', 'pwbdType'])->orderBy('application_no')->get();
-        $names = Category::pluck('name', 'code');
+        $apps = $this->filtered($request)->with([...ApplicantExport::WITH, 'courses.course', 'pwbdType'])->orderBy('application_no')->get();
         AuditLog::record('application.export', null, ['count' => $apps->count(), 'filters' => $request->except('page')]);
 
-        $rows = $apps->map(fn (Application $a) => [
-            $a->application_no, $a->user->name, $a->user->cuet_no, $a->user->email, $a->user->mobile, $a->gender, $a->dob?->format('d-m-Y'),
-            $names[$a->category_code] ?? $a->category_code, $names[$a->christian_subcategory] ?? '', $a->is_cst ? 'Yes' : 'No',
-            $a->is_pwbd ? ($a->pwbdType?->name.' ('.$a->pwbd_percentage.'%)') : 'No', $a->residence ? 'Yes' : 'No',
-            $a->curState?->name, $a->permState?->name ?? ($a->perm_same ? $a->curState?->name : ''), $a->domicileState?->name,
-            (float) $a->class12Percentage(), $a->csas_application_no,
+        $rows = $apps->map(fn (Application $a) => array_merge(ApplicantExport::row($a), [
+            (string) $a->dob?->format('d-m-Y'), $a->is_cst ? 'Yes' : 'No',
+            $a->is_pwbd ? ($a->pwbdType?->name.' ('.$a->pwbd_percentage.'%)') : 'No',
+            (float) $a->class12Percentage(), (string) $a->csas_application_no,
             $a->courses->sortBy('du_preference')->map(fn ($c) => $c->course->name.' (DU '.$c->du_preference.($c->jmc_preference ? ', JMC '.$c->jmc_preference : '').', CUET '.$c->cuet_score.')'.($c->payment_status === 'paid' ? '' : ' [unpaid]'))->implode('; '),
-            $a->isPaid() ? 'Paid' : 'Unpaid', $a->submitted_at?->timezone('Asia/Kolkata')->format('d-m-Y H:i'),
-        ]);
+            ApplicantExport::istTime($a->submitted_at),
+        ]));
 
-        return Excel::download('applications-'.now('Asia/Kolkata')->format('Ymd-Hi').'.xlsx', ['Applications' => [
-            'headers' => ['Application no', 'Name', 'CUET no', 'Email', 'Mobile', 'Gender', 'DOB', 'Category', 'Christian sub-category', 'CST', 'PwBD', 'Residence',
-                'Current state', 'Permanent state', 'State belongs to', 'Class 12 %', 'DU CSAS no', 'Courses (preferences, CUET total)', 'Fee', 'Submitted (IST)'],
-            'rows' => $rows,
-        ]]);
+        return Excel::download('applications-'.now('Asia/Kolkata')->format('Ymd-Hi').'.xlsx', [
+            'Applications' => [
+                'headers' => array_merge(ApplicantExport::HEADERS, ['DOB', 'CST', 'PwBD', 'Class 12 %', 'DU CSAS no', 'Courses (preferences, CUET total)', 'Submitted (IST)']),
+                'rows' => $rows,
+            ],
+            ...ApplicantExport::breakdowns($apps),
+        ]);
     }
 
     private function visibleCourses(Request $request)

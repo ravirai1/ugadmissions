@@ -28,7 +28,7 @@ class InterviewService
         return (int) config('admissions.merit.interview_weight', 15);
     }
 
-    /** Course choices eligible for this course's interview (paid, academic scrutiny approved, religious part settled). */
+    /** Course choices eligible for this course's interview (paid, academic scrutiny approved, religious scrutiny approved for Christian categories). */
     public function eligible(Course $course): Collection
     {
         return ApplicationCourse::where('course_id', $course->id)->where('payment_status', 'paid')
@@ -40,16 +40,20 @@ class InterviewService
     }
 
     /** Issue call letters to the given choices (skips any that already have one). Returns the new letters. */
-    public function issue(Course $course, Collection $choices, string $date, string $time, string $venue, Admin $by, bool $email = true): Collection
+    /** @param  array{mode?: string, meeting_link?: ?string}  $online */
+    public function issue(Course $course, Collection $choices, string $date, string $time, string $venue, Admin $by, bool $email = true, array $online = []): Collection
     {
         $existing = CallLetter::whereIn('application_course_id', $choices->pluck('id'))->pluck('application_course_id')->all();
 
         $letters = DB::transaction(fn () => $choices->reject(fn ($c) => in_array($c->id, $existing, true))->map(fn (ApplicationCourse $c) => CallLetter::create([
+            ...collect(MeritService::cuetPart($c))->mapWithKeys(fn ($v, $k) => ['cuet_'.$k => $v])->all(), // CUET part fixed now
             'application_id' => $c->application_id, 'application_course_id' => $c->id, 'course_id' => $course->id,
             'interview_date' => $date, 'reporting_time' => $time, 'venue' => $venue, 'issued_by' => $by->id,
+            'mode' => ($online['mode'] ?? 'in_person') === 'online' ? 'online' : 'in_person',
+            'meeting_link' => ($online['mode'] ?? null) === 'online' ? ($online['meeting_link'] ?? null) : null,
         ]))->values());
 
-        AuditLog::record('interview.call_letters', $course, ['count' => $letters->count(), 'date' => $date]);
+        AuditLog::record('interview.call_letters', $course, ['count' => $letters->count(), 'date' => $date, 'mode' => $online['mode'] ?? 'in_person']);
 
         if ($email) {
             foreach ($letters as $l) {

@@ -6,6 +6,7 @@ use App\Http\Controllers\Applicant\ApplicationController as ApplicantForm;
 use App\Http\Controllers\Controller;
 use App\Models\Admin;
 use App\Models\Application;
+use App\Models\AuditLog;
 use App\Models\Category;
 use App\Models\Course;
 use App\Models\Department;
@@ -15,7 +16,9 @@ use App\Models\Subject;
 use App\Services\Eligibility;
 use App\Services\ScrutinyService;
 use App\Services\ScrutinyVerifier;
+use App\Support\ApplicantExport;
 use App\Support\DocumentTypes;
+use App\Support\Excel;
 use App\Support\Roles;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\Request;
@@ -50,27 +53,7 @@ class ScrutinyController extends Controller
         $admin = $request->user('admin');
         abort_unless($this->canUseQueue($admin, $type), 403);
 
-        $q = $this->queue($admin, $type)->with(['application.user', 'applicationCourse.course', 'reviewer']);
-        if ($s = $request->query('status')) {
-            match ($s) {
-                'all' => null,
-                'reply' => $q->where('reply_received', true),
-                default => $q->where('status', $s),
-            };
-        } else {
-            // to-do list by default: the TFA admin's is what was marked for review
-            $q->whereIn('status', $admin->role === Roles::TFA ? [Scrutiny::REVIEW] : [Scrutiny::PENDING, Scrutiny::QUERY]);
-        }
-        if ($type === Scrutiny::ACADEMIC && ($course = $request->integer('course'))) {
-            $q->whereHas('applicationCourse', fn ($c) => $c->where('course_id', $course));
-        }
-        if ($type === Scrutiny::ACADEMIC && ($dept = $request->integer('department')) && $admin->hasRole(Roles::ADMIN)) {
-            $q->whereHas('applicationCourse.course', fn ($c) => $c->where('department_id', $dept));
-        }
-        if ($term = trim((string) $request->query('q'))) {
-            $q->whereHas('application', fn ($a) => $a->where('application_no', $term)
-                ->orWhereHas('user', fn ($u) => $u->where('cuet_no', $term)->orWhere('name', 'like', '%'.addcslashes($term, '%_\\').'%')));
-        }
+        $q = $this->filteredQueue($request, $admin, $type)->with(['application.user', 'applicationCourse.course', 'reviewer']);
 
         $counts = $this->queue($admin, $type)->selectRaw('status, count(*) as n')->groupBy('status')->pluck('n', 'status');
 
@@ -81,6 +64,38 @@ class ScrutinyController extends Controller
             'replies' => $this->queue($admin, $type)->where('reply_received', true)->count(),
             'courses' => $type === Scrutiny::ACADEMIC ? $this->courses($admin) : collect(),
             'departments' => $admin->hasRole(Roles::ADMIN) ? Department::orderBy('name')->pluck('name', 'id') : collect(),
+        ]);
+    }
+
+    /** Excel download of the list as filtered on screen, with applicant details and a status count by course. */
+    public function export(Request $request, string $type)
+    {
+        $admin = $request->user('admin');
+        abort_unless($this->canUseQueue($admin, $type), 403);
+
+        $items = $this->filteredQueue($request, $admin, $type)
+            ->with([...collect(ApplicantExport::WITH)->map(fn ($r) => 'application.'.$r)->all(), 'applicationCourse.course.department', 'reviewer'])
+            ->orderBy('id')->get();
+        AuditLog::record('scrutiny.export', null, ['type' => $type, 'count' => $items->count(), 'filters' => $request->except('page')]);
+
+        $rows = $items->map(fn (Scrutiny $s) => array_merge([
+            ucfirst($s->type), (string) $s->applicationCourse?->course?->name, (string) $s->applicationCourse?->course?->department?->name,
+            $s->statusLabel(), $s->reply_received ? 'Yes' : 'No', $s->verified_cuet_score !== null ? (float) $s->verified_cuet_score : '',
+            $s->verified_class12_percent !== null ? (float) $s->verified_class12_percent : '', (string) $s->remarks, (string) $s->review_comment,
+            (string) $s->reviewer?->name, ApplicantExport::istTime($s->reviewed_at),
+        ], ApplicantExport::row($s->application)));
+
+        $byCourse = $items->groupBy(fn ($s) => $s->applicationCourse?->course?->name ?? 'Religious (one per applicant)')->sortKeys()
+            ->map(fn ($g, $course) => [$course, ...array_map(fn ($st) => $g->where('status', $st)->count(), array_keys(Scrutiny::STATUSES)), $g->count()])
+            ->values()->all();
+
+        return Excel::download("scrutiny-$type-".now('Asia/Kolkata')->format('Ymd-Hi').'.xlsx', [
+            'Scrutiny' => [
+                'headers' => array_merge(['Scrutiny', 'Course', 'Department', 'Status', 'Reply received', 'Verified CUET score', 'Verified Class 12 %', 'Remarks', 'TFA review comment', 'Reviewed by', 'Reviewed (IST)'], ApplicantExport::HEADERS),
+                'rows' => $rows,
+            ],
+            'Status by course' => ['headers' => ['Course', ...array_values(Scrutiny::STATUSES), 'Total'], 'rows' => $byCourse],
+            ...ApplicantExport::breakdowns($items->pluck('application')),
         ]);
     }
 
@@ -246,6 +261,34 @@ class ScrutinyController extends Controller
     }
 
     /* ---- access ---- */
+
+    /** The queue with the list page's filters (status, course, department, search) applied. */
+    private function filteredQueue(Request $request, Admin $admin, string $type): Builder
+    {
+        $q = $this->queue($admin, $type);
+        if ($s = $request->query('status')) {
+            match ($s) {
+                'all' => null,
+                'reply' => $q->where('reply_received', true),
+                default => $q->where('status', $s),
+            };
+        } else {
+            // to-do list by default: the TFA admin's is what was marked for review
+            $q->whereIn('status', $admin->role === Roles::TFA ? [Scrutiny::REVIEW] : [Scrutiny::PENDING, Scrutiny::QUERY]);
+        }
+        if ($type === Scrutiny::ACADEMIC && ($course = $request->integer('course'))) {
+            $q->whereHas('applicationCourse', fn ($c) => $c->where('course_id', $course));
+        }
+        if ($type === Scrutiny::ACADEMIC && ($dept = $request->integer('department')) && $admin->hasRole(Roles::ADMIN)) {
+            $q->whereHas('applicationCourse.course', fn ($c) => $c->where('department_id', $dept));
+        }
+        if ($term = trim((string) $request->query('q'))) {
+            $q->whereHas('application', fn ($a) => $a->where('application_no', $term)
+                ->orWhereHas('user', fn ($u) => $u->where('cuet_no', $term)->orWhere('name', 'like', '%'.addcslashes($term, '%_\\').'%')));
+        }
+
+        return $q;
+    }
 
     private function canUseQueue(Admin $admin, string $type): bool
     {

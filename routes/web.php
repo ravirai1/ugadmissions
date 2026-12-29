@@ -173,6 +173,7 @@ Route::prefix(config('admissions.admin_path'))->name('admin.')->group(function (
             ->controller(Admin\ScrutinyController::class)->group(function () {
                 Route::get('/overview', 'overview')->middleware('role:'.Roles::ADMIN.','.Roles::TFA)->name('overview');
                 Route::get('/{type}', 'index')->name('index')->whereIn('type', ['academic', 'religious']);
+                Route::get('/{type}/export', 'export')->name('export')->whereIn('type', ['academic', 'religious']);
                 Route::get('/item/{scrutiny}', 'show')->name('show')->whereNumber('scrutiny');
                 Route::post('/item/{scrutiny}/decide', 'decide')->name('decide')->whereNumber('scrutiny');
                 Route::post('/item/{scrutiny}/query', 'query')->name('query')->whereNumber('scrutiny');
@@ -183,6 +184,7 @@ Route::prefix(config('admissions.admin_path'))->name('admin.')->group(function (
         // Appeals against scrutiny rejections: admin can view, the TFA admin decides
         Route::middleware('role:'.Roles::ADMIN.','.Roles::TFA)->prefix('appeals')->name('appeals.')->controller(Admin\AppealController::class)->group(function () {
             Route::get('/', 'index')->name('index');
+            Route::get('/export', 'export')->name('export');
             Route::get('/{appeal}', 'show')->name('show')->whereNumber('appeal');
             Route::post('/{appeal}/decide', 'decide')->name('decide')->whereNumber('appeal');
         });
@@ -286,6 +288,9 @@ Route::prefix(config('admissions.admin_path'))->name('admin.')->group(function (
             Route::prefix('interviews')->name('interviews.')->controller(Admin\InterviewController::class)->group(function () {
                 Route::get('/', 'index')->name('index');
                 Route::get('/summary', 'summary')->name('summary');
+                Route::get('/export', 'export')->name('export');
+                Route::get('/instructions', 'instructions')->name('instructions');
+                Route::put('/instructions', 'saveInstructions')->name('instructions.save');
                 Route::get('/course/{course}', 'course')->name('course')->whereNumber('course');
                 Route::post('/course/{course}/issue', 'issue')->name('issue')->whereNumber('course');
                 Route::post('/course/{course}/lock', 'lock')->name('lock')->whereNumber('course');
@@ -317,6 +322,7 @@ Route::prefix(config('admissions.admin_path'))->name('admin.')->group(function (
         Route::middleware('role:'.Roles::ADMIN.','.Roles::INTERVIEW_PANEL)->prefix('panel')->name('panel.')->controller(Admin\PanelController::class)->group(function () {
             Route::get('/', 'index')->name('index');
             Route::post('/{course}', 'save')->name('save')->whereNumber('course');
+            Route::get('/{course}/marks-sheet', 'export')->name('export')->whereNumber('course');
         });
 
         Route::middleware('role:'.Roles::SUPER_ADMIN)->prefix('security')->name('security.')->group(function () {

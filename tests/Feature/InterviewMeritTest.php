@@ -113,6 +113,15 @@ class InterviewMeritTest extends TestCase
         $letter = CallLetter::where('application_id', $asha->id)->first();
         $this->assertMatchesRegularExpression('/^SSC27CL\d{6}$/', $letter->letter_no);
 
+        // the CUET part (out of 85) is saved when the letter is issued and later edits do not move it
+        $expected = MeritService::cuetPart($letter->choice);
+        $this->assertEquals($expected['part'], (float) $letter->cuet_part);
+        $this->assertEquals($expected['raw'], (float) $letter->cuet_raw);
+        $this->assertSame($expected['max'], (int) $letter->cuet_max);
+        Scrutiny::where('application_course_id', $letter->application_course_id)->update(['verified_cuet_score' => 1]);
+        $this->assertEquals($expected['part'], app(MeritService::class)->row($letter->fresh(['application.scrutinies', 'application.class12Marks', 'choice', 'marks']))['cuet']);
+        $this->as($admin)->get($this->base."/interviews/course/{$this->phy->id}")->assertOk()->assertSee('CUET (85)')->assertSee((string) $letter->cuet_part);
+
         // applicant sees the letter with a QR code; nobody else can
         $this->actingAs($asha->user)->get('/applicant/dashboard')->assertSee('Called for interview')->assertSee('Download call letter')->assertSee('Call letter issued')->assertSee(route('applicant.call-letter', $letter), false);
         $this->actingAs($pending->user)->get('/applicant/dashboard')->assertDontSee('Called for interview')->assertDontSee('Call letter issued')->assertSee('My account'); // not eligible, no letter
@@ -150,6 +159,34 @@ class InterviewMeritTest extends TestCase
         $this->as($p1)->post($this->base."/panel/{$this->phy->id}", ['marks' => [$letter->id => 15]])->assertSessionHasErrors('locked');
         $this->assertSame(12.75, $letter->refresh()->interviewScore());
 
+        // marks sheet for signature: own department only, both members' marks, average, total and signature lines
+        $sheet = $this->xlsxSheets($this->as($p1)->get($this->base."/panel/{$this->phy->id}/marks-sheet")->assertOk())['Marks for signature'];
+        $head = $sheet[0];
+        $this->assertSame(['S.No', 'Name', 'Gender', 'Application no', 'CUET no', 'Residence', 'Email', 'Mobile', 'Course', 'Category', 'Interview date', 'Interview time', 'Attendance', 'CUET (85%)'], array_slice($head, 0, 14));
+        $this->assertContains($p1->name.' (out of 15)', $head);
+        $this->assertSame(['Interview (15%)', 'Total (100)', 'Candidate signature'], array_slice($head, -3));
+        $asha_row = collect($sheet)->first(fn ($r) => ($r[3] ?? null) === $asha->application_no);
+        $row = array_combine($head, $asha_row);
+        $this->assertSame('Asha', $row['Name']);
+        $this->assertSame($letter->interview_date->format('d-m-Y'), $row['Interview date']);
+        $this->assertSame('09:00 AM', $row['Interview time']);
+        $this->assertEquals(12.75, $row['Interview (15%)']);
+        $this->assertEquals(round((float) $letter->cuet_part + 12.75, 2), $row['Total (100)']);
+        $this->assertStringContainsString('Signature: ____', collect($sheet)->flatten()->implode(' '));
+        $this->as($ecoPanel)->get($this->base."/panel/{$this->phy->id}/marks-sheet")->assertForbidden();
+        $this->as($p1)->get($this->base.'/panel?course='.$this->phy->id)->assertOk()->assertSee('Marks sheet for signature');
+
+        // Excel list of letters, per course and for all courses
+        $sheets = $this->xlsxSheets($this->as($admin)->get($this->base.'/interviews/export?course='.$this->phy->id)->assertOk());
+        $this->assertCount(3, $sheets['Call letters']);
+        $row = array_combine($sheets['Call letters'][0], $sheets['Call letters'][1]);
+        $this->assertSame($letter->letter_no, $row['Letter no']);
+        $this->assertSame('Present', $row['Attendance']);
+        $this->assertEquals(12.75, $row['Interview score']);
+        $this->assertSame([$this->phy->name, 2, 0, 1, 1], array_map(fn ($v) => is_numeric($v) ? (int) $v : $v, $sheets['By course'][1]));
+        $this->assertCount(3, $this->xlsxSheets($this->as($admin)->get($this->base.'/interviews/export')->assertOk())['Call letters']);
+        $this->as($p1)->get($this->base.'/interviews/export')->assertForbidden();
+
         // print desk prints call letters
         $this->as($this->staff(Roles::PRINT))->get($this->base.'/print/call-letters?course_id='.$this->phy->id)->assertOk()->assertSee($letter->letter_no)->assertSee($raviLetter->letter_no);
     }
@@ -183,7 +220,24 @@ class InterviewMeritTest extends TestCase
         $admin = $this->staff(Roles::ADMIN);
         $this->as($admin)->get($this->base."/merit/{$this->phy->id}")->assertOk()->assertSee('CUET (85)')->assertSee('Interview (15)')->assertSee('Total (100)')->assertSee('80.50');
         $this->as($admin)->get($this->base.'/merit')->assertOk()->assertSee('Highest merit')->assertSee('HigherCuet');
-        $this->as($admin)->get($this->base."/merit/{$this->phy->id}/export")->assertOk()->assertHeader('content-type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+        // interview tabs: all candidates, present, absent
+        $this->as($admin)->get($this->base."/merit/{$this->phy->id}?list=all")->assertOk()->assertSee('All candidates (6)')->assertSee('Present (5)')->assertSee('Absent (1)')->assertSee('Absent');
+        $this->as($admin)->get($this->base."/merit/{$this->phy->id}?list=absent")->assertOk()->assertSee($absent->application_no)->assertDontSee($a->application_no);
+        $this->as($admin)->get($this->base."/merit/{$this->phy->id}?list=present")->assertOk()->assertSee($a->application_no)->assertDontSee($absent->application_no);
+
+        // one workbook with every tab, each row with gender and interview date and time
+        $sheets = $this->xlsxSheets($this->as($admin)->get($this->base."/merit/{$this->phy->id}/export")->assertOk());
+        foreach (['All candidates', 'Present', 'Absent', 'Attendance not marked', 'Merit list (overall)', 'Gender'] as $title) {
+            $this->assertArrayHasKey($title, $sheets);
+        }
+        $this->assertCount(7, $sheets['All candidates']);
+        $this->assertCount(2, $sheets['Absent']);
+        $row = array_combine($sheets['Merit list (overall)'][0], $sheets['Merit list (overall)'][1]);
+        $this->assertSame('HigherCuet', $row['Name']);
+        $this->assertSame(1, (int) $row['Rank']);
+        $this->assertNotSame('', $row['Gender']);
+        $this->assertNotSame('', $row['Interview date']);
+        $this->assertArrayHasKey('Interview time', $row);
         $this->as($this->staff(Roles::INTERVIEW_PANEL, $this->phy->department_id))->get($this->base."/merit/{$this->phy->id}")->assertForbidden();
     }
 
@@ -321,5 +375,37 @@ class InterviewMeritTest extends TestCase
         $this->assertSame('CST', $assigned[$cst->id]['bucket'], 'the CST seat goes to the CST applicant even below a CNI applicant');
         $this->assertArrayNotHasKey($cniTwo->id, $assigned);
         $this->as($admin)->get($this->base."/merit/{$this->phy->id}?category=CST")->assertOk()->assertSee('CstOne')->assertDontSee('CniTwo');
+    }
+
+    public function test_online_interview_letters_show_link_and_admin_instructions(): void
+    {
+        $asha = $this->candidate('Asha', [[$this->phy, 1, 600]]);
+        $admin = $this->staff(Roles::ADMIN);
+        $choices = ApplicationCourse::where('application_id', $asha->id)->pluck('id')->all();
+        $url = $this->base."/interviews/course/{$this->phy->id}/issue";
+        $base = ['interview_date' => now()->addDays(3)->toDateString(), 'reporting_time' => '10:00 AM', 'venue' => 'Online (Google Meet)', 'choices' => $choices, 'mode' => 'online'];
+
+        $this->as($admin)->post($url, $base)->assertSessionHasErrors('meeting_link');
+        $this->as($admin)->post($url, $base + ['meeting_link' => 'http://meet.example.com/x'])->assertSessionHasErrors('meeting_link');
+
+        // admin writes the instructions
+        $this->as($this->staff(Roles::PRINT))->get($this->base.'/interviews/instructions')->assertForbidden();
+        $this->as($admin)->get($this->base.'/interviews/instructions')->assertOk()->assertSee('Online interview');
+        $this->as($admin)->put($this->base.'/interviews/instructions', ['online' => "Keep your camera on.\n\nJoin 15 minutes early.", 'in_person' => 'Bring your ID.'])->assertSessionHasNoErrors();
+
+        $this->as($admin)->post($url, $base + ['meeting_link' => 'https://meet.google.com/abc-defg-hij', 'email' => 1])->assertSessionHasNoErrors();
+        $letter = CallLetter::firstOrFail();
+        $this->assertTrue($letter->isOnline());
+
+        $this->actingAs($asha->user)->get('/applicant/dashboard')->assertSee('Called for an online interview')->assertSee('https://meet.google.com/abc-defg-hij', false);
+        $this->actingAs($asha->user)->get("/applicant/call-letter/{$letter->id}")->assertOk()
+            ->assertSee('Online interview')->assertSee('https://meet.google.com/abc-defg-hij', false)
+            ->assertSeeInOrder(['Instructions', 'Keep your camera on.', 'Join 15 minutes early.'])
+            ->assertDontSee('Bring your ID.')->assertDontSee('Show at the attendance desk');
+        Notification::assertSentTo($asha->user, CallLetterIssued::class, function ($n) use ($asha) {
+            $text = implode("\n", $n->toMail($asha->user)->introLines);
+
+            return str_contains($text, 'https://meet.google.com/abc-defg-hij') && str_contains($text, 'Keep your camera on.');
+        });
     }
 }

@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Admin;
 use App\Http\Controllers\Controller;
 use App\Models\AuditLog;
 use App\Models\Setting;
+use App\Services\DocumentStore;
 use App\Support\Prospectus;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Storage;
@@ -27,7 +28,7 @@ class ProspectusController extends Controller
         $current = Prospectus::current() ?? [];
         $disk = Storage::disk('documents');
         if ($file = $request->file('file')) {
-            if (! str_starts_with((string) file_get_contents($file->getRealPath(), false, null, 0, 5), '%PDF-')) {
+            if (! str_starts_with((string) file_get_contents($file->getRealPath(), false, null, 0, 5), '%PDF-') || DocumentStore::hidesCode($file)) {
                 return back()->withErrors(['file' => 'The prospectus must be a PDF file.'])->withInput();
             }
             $path = $disk->putFileAs('prospectus', $file, 'prospectus-'.now()->format('YmdHis').'-'.Str::random(6).'.pdf');

@@ -11,6 +11,30 @@ return [
         'block_minutes' => (int) env('SECURITY_BLOCK_MINUTES', 1440),
     ],
 
+    // Requests for .env, .git, wp-admin, phpMyAdmin and similar, and known attack tools, block the IP at the
+    // first attempt instead of waiting for max_events.
+    'instant_block' => env('SECURITY_INSTANT_BLOCK', true),
+
+    // An IP that gets this many "page not found" answers in the window is treated as a scanner and blocked.
+    'not_found' => [
+        'max' => (int) env('SECURITY_404_LIMIT', 30),
+        'window_minutes' => (int) env('SECURITY_404_WINDOW', 5),
+    ],
+
+    // IPs or CIDR ranges never blocked automatically (attempts are still refused, saved and emailed), e.g. the
+    // college's own outgoing address, so one infected machine on campus cannot lock everyone out. Comma separated.
+    'trusted_ips' => array_values(array_filter(array_map('trim', explode(',', (string) env('SECURITY_TRUSTED_IPS', ''))))),
+
+    // Refuse new passwords that appear in public data breaches (Have I Been Pwned, k-anonymity: only a hash prefix is sent).
+    'check_breached_passwords' => env('SECURITY_CHECK_BREACHED', true),
+
+    // One account (by email) is locked for login from every network after this many wrong passwords in the
+    // window, so an attacker spreading guesses over many IPs is stopped too. Password reset still works.
+    'account_lockout' => [
+        'max_attempts' => (int) env('ACCOUNT_LOCK_AFTER', 3),
+        'window_minutes' => (int) env('ACCOUNT_LOCK_MINUTES', 15),
+    ],
+
     // Security alert emails. Comma separated; when empty, every active super admin gets them.
     'alert_emails' => array_filter(array_map('trim', explode(',', (string) env('SECURITY_ALERT_EMAILS', '')))),
 

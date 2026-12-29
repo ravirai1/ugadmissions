@@ -2,10 +2,15 @@
 
 namespace Tests\Feature;
 
+use App\Models\Admin;
 use App\Models\BlockedIp;
 use App\Models\User;
 use App\Notifications\ApplicantVerifyEmail;
+use App\Notifications\SecurityAlert;
+use App\Services\LoginGuard;
+use App\Support\Roles;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Notification;
 use Tests\TestCase;
 
@@ -108,12 +113,44 @@ class ApplicantAuthTest extends TestCase
         $max = config('admissions.lockout.applicant.max_attempts');
 
         for ($i = 0; $i < $max; $i++) {
-            $this->post('/login', ['email' => $user->email, 'password' => 'wrong', 'captcha' => 'test-pass']);
+            $this->post('/login', ['email' => "guess$i@example.com", 'password' => 'wrong', 'captcha' => 'test-pass']);
         }
 
         $this->assertTrue(BlockedIp::active()->where('guard', 'applicant')->exists());
         $this->post('/login', ['email' => $user->email, 'password' => 'Secret@123', 'captcha' => 'test-pass'])->assertStatus(429);
         $this->assertGuest();
+    }
+
+    public function test_account_is_locked_after_many_wrong_passwords_from_different_networks(): void
+    {
+        $this->assertSame(3, config('security.account_lockout.max_attempts'));
+        config(['security.account_lockout.max_attempts' => 4]);
+        Notification::fake();
+        $super = Admin::create(['name' => 'Super', 'email' => 'super@example.com', 'password' => 'Super@Admin12345', 'role' => Roles::SUPER_ADMIN, 'is_active' => true]);
+        $user = User::factory()->create(['password' => 'Secret@123']);
+        foreach (range(1, 4) as $i) {
+            $this->withServerVariables(['REMOTE_ADDR' => "10.0.0.$i"])->post('/login', ['email' => $user->email, 'password' => 'wrong', 'captcha' => 'test-pass']);
+        }
+        $this->assertFalse(BlockedIp::exists(), 'no single IP reached its limit');
+
+        // the right password from a fifth network is refused while the account is locked
+        $this->withServerVariables(['REMOTE_ADDR' => '10.0.0.9'])->post('/login', ['email' => $user->email, 'password' => 'Secret@123', 'captcha' => 'test-pass'])
+            ->assertSessionHasErrors(['email' => app(LoginGuard::class)->lockedMessage()]);
+        $this->assertGuest();
+        Notification::assertSentTo($super, SecurityAlert::class, fn ($n) => str_contains($n->title, 'account locked'));
+
+        // it opens again once the window has passed
+        $this->travel(config('security.account_lockout.window_minutes') + 1)->minutes();
+        $this->post('/login', ['email' => $user->email, 'password' => 'Secret@123', 'captcha' => 'test-pass'])->assertRedirect(route('applicant.dashboard'));
+    }
+
+    public function test_breached_passwords_are_refused_when_the_check_is_on(): void
+    {
+        config(['security.check_breached_passwords' => true]);
+        // Have I Been Pwned range API: the suffix of SHA-1("Secret@123") is reported as seen 42 times
+        $hash = strtoupper(sha1('Secret@123'));
+        Http::fake(['api.pwnedpasswords.com/range/'.substr($hash, 0, 5) => Http::response(substr($hash, 5).':42')]);
+        $this->post('/register', $this->payload())->assertSessionHasErrors('password');
     }
 
     public function test_successful_login(): void

@@ -96,9 +96,10 @@ class AllotmentController extends Controller
                 }),
             ],
             'Offers' => [
-                'headers' => ['Offer no', 'Round', 'Course', 'Seat category', 'Merit rank', 'Application no', 'Name', 'Email', 'Mobile', 'CUET (85)', 'Interview (15)', 'Total (100)', 'Status', 'Deadline (IST)', 'Responded (IST)'],
+                'headers' => ['Offer no', 'Round', 'Course', 'Seat category', 'Merit rank', 'Application no', 'Name', 'Gender', 'Category', 'Residence', 'CUET no', 'Email', 'Mobile', 'CUET (85)', 'Interview (15)', 'Total (100)', 'Status', 'Deadline (IST)', 'Responded (IST)'],
                 'rows' => SeatOffer::with('application.user', 'course')->orderBy('course_id')->orderBy('merit_rank')->lazy()->map(fn ($o) => [
                     $o->offer_no, $o->round, $o->course->name, $o->seat_category, $o->merit_rank, $o->application->application_no, $o->application->user->name,
+                    (string) $o->application->gender, (string) $o->application->category_code, $o->application->residence ? 'Yes' : 'No', (string) $o->application->user->cuet_no,
                     $o->application->user->email, $o->application->user->mobile, (float) $o->cuet_part, (float) $o->interview_part, (float) $o->total,
                     SeatOffer::STATUSES[$o->status], $ist($o->deadline_at), $ist($o->responded_at),
                 ]),

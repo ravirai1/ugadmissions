@@ -20,7 +20,7 @@ class PasswordController extends Controller
 
         $request->validate([
             'current_password' => ['required', 'current_password:admin'],
-            'password' => ['required', 'confirmed', 'different:current_password', StrongPassword::rule()],
+            'password' => ['required', 'confirmed', 'different:current_password', StrongPassword::staff()],
         ]);
 
         $admin->forceFill([
