@@ -82,6 +82,10 @@ class AuthController extends Controller
         unset($credentials['captcha']);
         $credentials['email'] = strtolower(trim($credentials['email']));
 
+        if ($this->loginGuard->accountLocked('applicant', $credentials['email'])) {
+            return back()->withInput($request->only('email'))->withErrors(['email' => $this->loginGuard->lockedMessage()]);
+        }
+
         if (! Auth::attempt($credentials, $request->boolean('remember'))) {
             $this->loginGuard->recordFailure($request, 'applicant', $credentials['email']);
 

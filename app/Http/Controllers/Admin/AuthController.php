@@ -38,6 +38,10 @@ class AuthController extends Controller
         ]);
         $email = strtolower(trim($data['email']));
 
+        if ($this->loginGuard->accountLocked('admin', $email)) {
+            return back()->withInput(['email' => $email])->withErrors(['email' => $this->loginGuard->lockedMessage()]);
+        }
+
         $admin = Admin::where('email', $email)->first();
 
         // Same error for unknown email, wrong password or inactive account.
