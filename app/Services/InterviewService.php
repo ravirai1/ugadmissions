@@ -11,7 +11,7 @@ use App\Models\Course;
 use App\Models\InterviewMark;
 use App\Models\Setting;
 use App\Notifications\CallLetterIssued;
-use chillerlan\QRCode\Output\QROutputInterface;
+use chillerlan\QRCode\Output\QRMarkupSVG;
 use chillerlan\QRCode\QRCode;
 use chillerlan\QRCode\QROptions;
 use Illuminate\Support\Collection;
@@ -117,6 +117,6 @@ class InterviewService
     /** QR code (SVG data URI) that opens the attendance page for this letter. */
     public static function qr(CallLetter $letter): string
     {
-        return (new QRCode(new QROptions(['outputType' => QROutputInterface::MARKUP_SVG, 'outputBase64' => true, 'svgAddXmlHeader' => false])))->render($letter->scanUrl());
+        return (new QRCode(new QROptions(['outputInterface' => QRMarkupSVG::class, 'outputBase64' => true, 'svgAddXmlHeader' => false])))->render($letter->scanUrl());
     }
 }
