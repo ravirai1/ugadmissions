@@ -84,6 +84,16 @@ class AdminAuthTest extends TestCase
         $this->actingAs(User::factory()->create())->get("$this->base")->assertRedirect(route('admin.login'));
     }
 
+    public function test_staff_passwords_need_twelve_characters(): void
+    {
+        $admin = $this->makeAdmin();
+        $as = fn () => $this->actingAs($admin, 'admin')->withSession(['admin_otp_verified' => true, 'admin_last_activity' => time()]);
+        $as()->put("$this->base/password", ['current_password' => 'Str0ng@Passw0rd', 'password' => 'Short@123', 'password_confirmation' => 'Short@123'])
+            ->assertSessionHasErrors('password');
+        $as()->put("$this->base/password", ['current_password' => 'Str0ng@Passw0rd', 'password' => 'Longer@Pass2027', 'password_confirmation' => 'Longer@Pass2027'])
+            ->assertSessionHasNoErrors()->assertRedirect(route('admin.dashboard'));
+    }
+
     public function test_must_change_password_is_enforced(): void
     {
         $admin = $this->makeAdmin(['must_change_password' => true, 'role' => Roles::DEPARTMENT, 'email' => 'f@ststephens.edu']);

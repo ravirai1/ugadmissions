@@ -25,6 +25,16 @@ return [
     // college's own outgoing address, so one infected machine on campus cannot lock everyone out. Comma separated.
     'trusted_ips' => array_values(array_filter(array_map('trim', explode(',', (string) env('SECURITY_TRUSTED_IPS', ''))))),
 
+    // Refuse new passwords that appear in public data breaches (Have I Been Pwned, k-anonymity: only a hash prefix is sent).
+    'check_breached_passwords' => env('SECURITY_CHECK_BREACHED', true),
+
+    // One account (by email) is locked for login from every network after this many wrong passwords in the
+    // window, so an attacker spreading guesses over many IPs is stopped too. Password reset still works.
+    'account_lockout' => [
+        'max_attempts' => (int) env('ACCOUNT_LOCK_AFTER', 10),
+        'window_minutes' => (int) env('ACCOUNT_LOCK_MINUTES', 15),
+    ],
+
     // Security alert emails. Comma separated; when empty, every active super admin gets them.
     'alert_emails' => array_filter(array_map('trim', explode(',', (string) env('SECURITY_ALERT_EMAILS', '')))),
 

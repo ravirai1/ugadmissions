@@ -7,6 +7,7 @@ use App\Models\BlockedIp;
 use App\Models\LoginAttempt;
 use App\Models\User;
 use Illuminate\Http\Request;
+use Illuminate\Support\Carbon;
 
 /**
  * Records login attempts and blocks IPs after repeated failures.
@@ -24,6 +25,32 @@ class LoginGuard
         return BlockedIp::active()->where('ip', $ip)->where('guard', $guard)->value('blocked_until');
     }
 
+    /**
+     * True when this login id has had too many wrong passwords recently, from any network. Attempts while locked are
+     * not counted, so the account opens again by itself once the window has passed; a successful login resets it.
+     */
+    public function accountLocked(string $guard, ?string $email): bool
+    {
+        return $email !== null && $this->accountFailures($guard, $email) >= config('security.account_lockout.max_attempts');
+    }
+
+    private function accountFailures(string $guard, string $email): int
+    {
+        $since = now()->subMinutes(config('security.account_lockout.window_minutes'));
+        $lastOk = LoginAttempt::where('guard', $guard)->where('email', $email)->where('successful', true)->max('created_at');
+        if ($lastOk && Carbon::parse($lastOk)->greaterThan($since)) {
+            $since = Carbon::parse($lastOk);
+        }
+
+        return LoginAttempt::where('guard', $guard)->where('email', $email)->where('successful', false)->where('created_at', '>', $since)->count();
+    }
+
+    public function lockedMessage(): string
+    {
+        return 'Too many wrong passwords for this account. For your safety it is locked for '
+            .config('security.account_lockout.window_minutes').' minutes. You can reset your password meanwhile.';
+    }
+
     public function recordFailure(Request $request, string $guard, ?string $email): void
     {
         $this->log($request, $guard, $email, false);
@@ -35,6 +62,14 @@ class LoginGuard
             ->where('successful', false)
             ->where('created_at', '>=', now()->subMinutes($cfg['window_minutes']))
             ->count();
+
+        if ($email && $this->accountFailures($guard, $email) === (int) config('security.account_lockout.max_attempts')) {
+            app(SecurityAlerts::class)->send("account-lock:$guard:$email", ($guard === 'admin' ? 'Staff' : 'Applicant').' account locked after repeated wrong passwords', [
+                'Login id' => $email,
+                'Last IP' => (string) $request->ip(),
+                'Wrong passwords' => config('security.account_lockout.max_attempts').' in '.config('security.account_lockout.window_minutes').' minutes',
+            ], route('admin.security.attempts', ['q' => $email]));
+        }
 
         if ($failures >= $cfg['max_attempts']) {
             BlockedIp::updateOrCreate(
