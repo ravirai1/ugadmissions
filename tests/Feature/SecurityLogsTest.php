@@ -80,11 +80,12 @@ class SecurityLogsTest extends TestCase
         config(['security.instant_block' => false, 'security.auto_block.max_events' => 100]); // see the blocking tests below
         $this->get("/notices?q=1' OR '1'='1")->assertForbidden();
         $this->get('/notices?q='.urlencode('x UNION/**/SELECT password FROM users'))->assertForbidden();
+        $this->get('/notices?q='.urlencode("1' UNION ALL SELECT NULL,NULL--"))->assertForbidden();
         $this->post('/login', ['email' => "admin'--", 'password' => 'x', 'captcha' => 'test-pass'])->assertForbidden();
         $this->actingAs($this->user)->post('/application/basic', $this->basic(['father_name' => '<script>alert(1)</script>']))->assertForbidden();
         $this->get('/.env')->assertForbidden();
 
-        $this->assertSame(['sqli', 'sqli', 'sqli', 'xss', 'probe'], SecurityEvent::orderBy('id')->pluck('type')->all());
+        $this->assertSame(['sqli', 'sqli', 'sqli', 'sqli', 'xss', 'probe'], SecurityEvent::orderBy('id')->pluck('type')->all());
         $this->assertSame('father_name', SecurityEvent::where('type', 'xss')->value('field'));
         Notification::assertSentTo($this->super, SecurityAlert::class); // first attempt from the IP is emailed
 
@@ -145,6 +146,7 @@ class SecurityLogsTest extends TestCase
     {
         foreach (['/.env', '/wp-admin/install.php', '/.git/config', '/phpmyadmin/', '/backup.sql'] as $path) {
             BlockedIp::query()->delete();
+            SecurityEvent::query()->delete();
             Cache::flush();
             $this->get('/')->assertOk();
             $this->get($path)->assertForbidden();

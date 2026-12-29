@@ -24,7 +24,9 @@ class DetectAttacks
 
     private const PATTERNS = [
         'sqli' => [
-            '/\bunion\b[\s(]+(all\s+|distinct\s+)?select\b/i',
+            // UNION SELECT followed by what an injection needs (NULL, numbers, @@vars, functions, * or a FROM), so a
+            // school called "Union Select School" is not refused
+            '/\bunion\b[\s(]+(all\s+|distinct\s+)?select\b\s*(null\b|\d|@@|\*|\w+\s*\(|[\w\s,.`"\']+?\bfrom\b)/i',
             '/[\'"`]\s*\)?\s*(or|and|\|\||&&)\s+[\'"`]?\w+[\'"`]?\s*(=|<>|!=|like)\s*[\'"`]?\w+/i',
             '/[\'"`]\s*\)?\s*(or|and)\s+\d+\s*=\s*\d+/i',
             '/\b(sleep|benchmark|pg_sleep)\s*\(\s*\d/i',
