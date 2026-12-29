@@ -99,6 +99,7 @@ class DemoDataTest extends TestCase
         CallLetter::create(['application_id' => $app->id, 'application_course_id' => $choice->id, 'course_id' => $choice->course_id,
             'interview_date' => now()->addDays(10)->toDateString(), 'reporting_time' => '09:30', 'venue' => 'Seminar Room, Main Building', 'issued_by' => $super->id,
             ...collect(\App\Services\MeritService::cuetPart($choice))->mapWithKeys(fn ($v, $k) => ['cuet_'.$k => $v])->all()]);
+        file_put_contents(storage_path('demo-course-id'), (string) $choice->course_id); // for the walkthrough
         // interview done: present, marked by two panel members
         $letter = CallLetter::where('application_id', $app->id)->first();
         $letter->forceFill(['attendance' => CallLetter::PRESENT, 'attendance_at' => now()])->save();

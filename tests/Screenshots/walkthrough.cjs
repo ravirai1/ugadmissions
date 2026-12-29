@@ -141,24 +141,12 @@ async function logout(context) {
   // Exports and interview results (latest changes)
   await go(page, `/${ADMIN}/scrutiny/academic?status=all`, 'admin-scrutiny-with-excel-export');
   await go(page, `/${ADMIN}/appeals`, 'admin-appeals-with-excel-export');
-  await page.goto(`${BASE}/${ADMIN}/interviews`, { waitUntil: 'networkidle' });
-  const courseLink = page.locator('a[href*="/interviews/course/"]').first();
-  if (await courseLink.count()) {
-    await page.goto(await courseLink.getAttribute('href'), { waitUntil: 'networkidle' });
-    await shot(page, 'admin-interview-course-cuet85-and-export');
-  }
-  await go(page, `/${ADMIN}/panel`, 'admin-panel-marks-and-signature-sheet');
-  await page.goto(`${BASE}/${ADMIN}/merit`, { waitUntil: 'networkidle' });
-  const meritLink = page.locator('a[href*="/merit/"]:not([href$="/merit"])').first();
-  if (await meritLink.count()) {
-    const href = (await meritLink.getAttribute('href')).split('?')[0];
-    await page.goto(href, { waitUntil: 'networkidle' });
-    await shot(page, 'admin-merit-overall-tabs');
-    await page.goto(href + '?list=all', { waitUntil: 'networkidle' });
-    await shot(page, 'admin-merit-all-candidates-tab');
-    await page.goto(href + '?list=present', { waitUntil: 'networkidle' });
-    await shot(page, 'admin-merit-present-tab');
-  }
+  const cid = fs.existsSync('storage/demo-course-id') ? fs.readFileSync('storage/demo-course-id', 'utf8').trim() : '1';
+  await go(page, `/${ADMIN}/interviews/course/${cid}`, 'admin-interview-course-cuet85-and-export');
+  await go(page, `/${ADMIN}/panel?course=${cid}`, 'admin-panel-marks-and-signature-sheet');
+  await go(page, `/${ADMIN}/merit/${cid}`, 'admin-merit-overall-tabs');
+  await go(page, `/${ADMIN}/merit/${cid}?list=all`, 'admin-merit-all-candidates-tab');
+  await go(page, `/${ADMIN}/merit/${cid}?list=present`, 'admin-merit-present-tab');
   await logout(context);
 
   // Account locked after 3 wrong passwords
