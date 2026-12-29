@@ -12,6 +12,7 @@ use App\Services\InterviewService;
 use App\Services\MeritService;
 use App\Support\Excel;
 use Illuminate\Http\Request;
+use Illuminate\Support\Collection;
 
 /** Merit lists course-wise and category-wise (CUET 85 + interview 15 = 100), and the highest merit across courses. */
 class MeritController extends Controller
@@ -30,18 +31,26 @@ class MeritController extends Controller
         ]);
     }
 
+    /** Interview result tabs for one course, then the merit list overall and by category. */
+    public const LISTS = ['all' => 'All candidates', 'present' => 'Present', 'absent' => 'Absent', 'not_marked' => 'Attendance not marked'];
+
     public function show(Request $request, Course $course)
     {
         $list = $this->merit->forCourse($course);
-        $category = $request->query('category');
+        $tab = array_key_exists($request->query('list'), self::LISTS) ? $request->query('list') : null;
+        $category = $tab ? null : $request->query('category');
         $status = $this->statuses($course, $list['ranked']);
+        $groups = $this->groups($list);
 
         return view('admin.merit.show', [
             'course' => $course,
             'list' => $list,
-            'rows' => $category ? $list['ranked']->filter(fn ($r) => AllotmentService::fits($r, $category))->values() : $list['ranked'],
+            'tab' => $tab,
+            'groups' => $groups,
+            'lists' => self::LISTS,
+            'rows' => $tab ? $groups[$tab] : ($category ? $list['ranked']->filter(fn ($r) => AllotmentService::fits($r, $category))->values() : $list['ranked']),
             'category' => $category,
-            'categories' => collect(AllotmentService::seats($course))->keys()->merge($list['ranked']->pluck('category'))->unique()->values(),
+            'categories' => $this->categories($course, $list),
             'categoryNames' => Category::pluck('name', 'code'),
             'seats' => AllotmentService::seats($course),
             'status' => $status,
@@ -49,20 +58,55 @@ class MeritController extends Controller
         ]);
     }
 
+    /** One workbook with every tab: all candidates, present, absent, not marked, the merit list and each category. */
     public function export(Course $course)
     {
-        $ranked = $this->merit->forCourse($course)['ranked'];
-        $status = $this->statuses($course, $ranked);
+        $list = $this->merit->forCourse($course);
+        $status = $this->statuses($course, $list['ranked']);
+        $groups = $this->groups($list);
         AuditLog::record('merit.export', $course);
 
-        return Excel::download('merit-'.$course->code.'.xlsx', ['Merit list' => [
-            'headers' => ['Rank', 'Category rank', 'Application no', 'Name', 'Category', 'CST', 'PwBD', 'DU preference', 'CUET verified', 'CUET max', 'CUET (85)', 'Interview (15)', 'Panel members', 'Total (100)', 'Class 12 %', 'Date of birth', 'Status'],
-            'rows' => $ranked->map(fn ($r) => [
-                $r['rank'], $r['cat_rank'], $r['app']->application_no, $r['app']->user->name, $r['category'], $r['cst'] ? 'Yes' : 'No', $r['pwbd'] ? 'Yes' : 'No', $r['choice']->du_preference,
-                $r['cuet_raw'], $r['cuet_max'], $r['cuet'], $r['interview'], $r['panel'], $r['total'], $r['class12'], $r['app']->dob?->format('d-m-Y'),
-                $status[$r['app']->id]['label'] ?? '',
-            ]),
-        ]]);
+        $headers = ['Rank', 'Category rank', 'Application no', 'Name', 'Gender', 'Category', 'CST', 'PwBD', 'Residence', 'CUET no', 'Email', 'Mobile', 'DU preference', 'Interview date', 'Interview time', 'Attendance',
+            'CUET verified', 'CUET max', 'CUET (85)', 'Interview (15)', 'Panel members', 'Total (100)', 'Class 12 %', 'Date of birth', 'Status'];
+        $line = fn (array $r, $catRank = '') => [
+            $r['rank'] ?? '', $catRank, $r['app']->application_no, $r['app']->user->name, (string) $r['app']->gender, $r['category'], $r['cst'] ? 'Yes' : 'No', $r['pwbd'] ? 'Yes' : 'No',
+            $r['app']->residence ? 'Yes' : 'No', (string) $r['app']->user->cuet_no, (string) $r['app']->user->email, (string) $r['app']->user->mobile, $r['choice']->du_preference,
+            (string) $r['letter']->interview_date?->format('d-m-Y'), (string) $r['letter']->reporting_time, ucfirst((string) $r['letter']->attendance) ?: 'Not marked', $r['cuet_raw'], $r['cuet_max'], $r['cuet'], $r['panel'] ? $r['interview'] : '', $r['panel'],
+            $r['panel'] ? $r['total'] : '', $r['class12'], (string) $r['app']->dob?->format('d-m-Y'), $status[$r['app']->id]['label'] ?? '',
+        ];
+
+        $sheets = [];
+        foreach (self::LISTS as $key => $title) {
+            $sheets[$title] = ['headers' => $headers, 'rows' => $groups[$key]->map(fn ($r) => $line($r))->all()];
+        }
+        $sheets['Merit list (overall)'] = ['headers' => $headers, 'rows' => $list['ranked']->map(fn ($r) => $line($r, $r['cat_rank']))->all()];
+        foreach ($this->categories($course, $list) as $cat) {
+            $sheets['Merit '.$cat] = ['headers' => $headers, 'rows' => $list['ranked']->filter(fn ($r) => AllotmentService::fits($r, $cat))->values()->map(fn ($r, $i) => $line($r, $i + 1))->all()];
+        }
+        $sheets['Gender'] = ['headers' => ['Gender', 'All candidates', 'Present', 'Ranked'], 'rows' => $groups['all']->groupBy(fn ($r) => (string) $r['app']->gender ?: 'Not given')->sortKeys()
+            ->map(fn ($g, $k) => [$k, $g->count(), $groups['present']->filter(fn ($r) => (string) $r['app']->gender === $k)->count(), $list['ranked']->filter(fn ($r) => (string) $r['app']->gender === $k)->count()])->values()->all()];
+
+        return Excel::download('merit-'.$course->code.'.xlsx', $sheets);
+    }
+
+    /**
+     * Every call letter of the course as a merit row (with rank when ranked), grouped for the tabs.
+     *
+     * @return array<string, Collection>
+     */
+    private function groups(array $list): array
+    {
+        $rows = fn ($letters) => $letters->map(fn ($l) => $this->merit->row($l))->values();
+        $present = $list['ranked']->concat($rows($list['pending']))->values();
+        $absent = $rows($list['absent']);
+        $notMarked = $rows($list['notMarked']);
+
+        return ['all' => $present->concat($absent)->concat($notMarked)->values(), 'present' => $present, 'absent' => $absent, 'not_marked' => $notMarked];
+    }
+
+    private function categories(Course $course, array $list)
+    {
+        return collect(AllotmentService::seats($course))->keys()->merge($list['ranked']->pluck('category'))->unique()->values();
     }
 
     /**

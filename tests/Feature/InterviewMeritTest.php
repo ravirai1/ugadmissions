@@ -162,12 +162,14 @@ class InterviewMeritTest extends TestCase
         // marks sheet for signature: own department only, both members' marks, average, total and signature lines
         $sheet = $this->xlsxSheets($this->as($p1)->get($this->base."/panel/{$this->phy->id}/marks-sheet")->assertOk())['Marks for signature'];
         $head = $sheet[0];
-        $this->assertSame(['S.No', 'Name', 'Application no', 'CUET no', 'Residence', 'Email', 'Mobile', 'Course', 'Category', 'Attendance', 'CUET (85%)'], array_slice($head, 0, 11));
+        $this->assertSame(['S.No', 'Name', 'Gender', 'Application no', 'CUET no', 'Residence', 'Email', 'Mobile', 'Course', 'Category', 'Interview date', 'Interview time', 'Attendance', 'CUET (85%)'], array_slice($head, 0, 14));
         $this->assertContains($p1->name.' (out of 15)', $head);
         $this->assertSame(['Interview (15%)', 'Total (100)', 'Candidate signature'], array_slice($head, -3));
-        $asha_row = collect($sheet)->first(fn ($r) => ($r[2] ?? null) === $asha->application_no);
+        $asha_row = collect($sheet)->first(fn ($r) => ($r[3] ?? null) === $asha->application_no);
         $row = array_combine($head, $asha_row);
         $this->assertSame('Asha', $row['Name']);
+        $this->assertSame($letter->interview_date->format('d-m-Y'), $row['Interview date']);
+        $this->assertSame('09:00 AM', $row['Interview time']);
         $this->assertEquals(12.75, $row['Interview (15%)']);
         $this->assertEquals(round((float) $letter->cuet_part + 12.75, 2), $row['Total (100)']);
         $this->assertStringContainsString('Signature: ____', collect($sheet)->flatten()->implode(' '));
@@ -218,7 +220,24 @@ class InterviewMeritTest extends TestCase
         $admin = $this->staff(Roles::ADMIN);
         $this->as($admin)->get($this->base."/merit/{$this->phy->id}")->assertOk()->assertSee('CUET (85)')->assertSee('Interview (15)')->assertSee('Total (100)')->assertSee('80.50');
         $this->as($admin)->get($this->base.'/merit')->assertOk()->assertSee('Highest merit')->assertSee('HigherCuet');
-        $this->as($admin)->get($this->base."/merit/{$this->phy->id}/export")->assertOk()->assertHeader('content-type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+        // interview tabs: all candidates, present, absent
+        $this->as($admin)->get($this->base."/merit/{$this->phy->id}?list=all")->assertOk()->assertSee('All candidates (6)')->assertSee('Present (5)')->assertSee('Absent (1)')->assertSee('Absent');
+        $this->as($admin)->get($this->base."/merit/{$this->phy->id}?list=absent")->assertOk()->assertSee($absent->application_no)->assertDontSee($a->application_no);
+        $this->as($admin)->get($this->base."/merit/{$this->phy->id}?list=present")->assertOk()->assertSee($a->application_no)->assertDontSee($absent->application_no);
+
+        // one workbook with every tab, each row with gender and interview date and time
+        $sheets = $this->xlsxSheets($this->as($admin)->get($this->base."/merit/{$this->phy->id}/export")->assertOk());
+        foreach (['All candidates', 'Present', 'Absent', 'Attendance not marked', 'Merit list (overall)', 'Gender'] as $title) {
+            $this->assertArrayHasKey($title, $sheets);
+        }
+        $this->assertCount(7, $sheets['All candidates']);
+        $this->assertCount(2, $sheets['Absent']);
+        $row = array_combine($sheets['Merit list (overall)'][0], $sheets['Merit list (overall)'][1]);
+        $this->assertSame('HigherCuet', $row['Name']);
+        $this->assertSame(1, (int) $row['Rank']);
+        $this->assertNotSame('', $row['Gender']);
+        $this->assertNotSame('', $row['Interview date']);
+        $this->assertArrayHasKey('Interview time', $row);
         $this->as($this->staff(Roles::INTERVIEW_PANEL, $this->phy->department_id))->get($this->base."/merit/{$this->phy->id}")->assertForbidden();
     }
 
