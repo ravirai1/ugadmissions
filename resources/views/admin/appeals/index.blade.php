@@ -4,6 +4,7 @@
 <div class="card">
     <div class="card-body">
         <p class="small text-muted">Applicants can appeal once within {{ config('admissions.appeal_days') }} days of a scrutiny rejection. Only the TFA admin decides. Accepting an appeal sends the record back to the scrutiny queue; rejecting it is final.</p>
+        <a href="{{ route('admin.appeals.export', ['status' => $status]) }}" class="btn btn-success btn-sm float-end"><i class="fas fa-file-excel me-1"></i>Export to Excel</a>
         <ul class="nav nav-pills mb-3">
             @foreach (['pending' => 'Pending', 'allowed' => 'Accepted', 'upheld' => 'Rejected', 'all' => 'All'] as $k => $l)
                 <li class="nav-item"><a class="nav-link {{ $status === $k ? 'active' : '' }}" href="?status={{ $k }}">{{ $l }} @if ($k !== 'all')({{ $counts[$k] ?? 0 }})@endif</a></li>

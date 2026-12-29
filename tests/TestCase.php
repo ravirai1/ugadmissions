@@ -5,6 +5,8 @@ namespace Tests;
 use App\Models\User;
 use Illuminate\Contracts\Auth\Authenticatable;
 use Illuminate\Foundation\Testing\TestCase as BaseTestCase;
+use Illuminate\Testing\TestResponse;
+use PhpOffice\PhpSpreadsheet\IOFactory;
 
 abstract class TestCase extends BaseTestCase
 {
@@ -26,5 +28,34 @@ abstract class TestCase extends BaseTestCase
         $guard ??= $user instanceof User ? 'web' : null;
 
         return parent::actingAs($user, $guard);
+    }
+
+    /**
+     * Reads a downloaded .xlsx back as sheet title => rows (each row an array of cell values).
+     *
+     * @return array<string, array<int, array<int, mixed>>>
+     */
+    protected function xlsxSheets(TestResponse $res): array
+    {
+        $this->assertStringContainsString('spreadsheetml', (string) $res->headers->get('Content-Type'));
+        $file = tempnam(sys_get_temp_dir(), 'xlsx');
+        file_put_contents($file, $res->streamedContent());
+        try {
+            $book = IOFactory::createReader('Xlsx')->load($file);
+            $sheets = [];
+            foreach ($book->getAllSheets() as $sheet) {
+                $sheets[$sheet->getTitle()] = $sheet->toArray(null, false, false, false);
+            }
+
+            return $sheets;
+        } finally {
+            @unlink($file);
+        }
+    }
+
+    /** All the text of an .xlsx download, for assertStringContainsString checks. */
+    protected function xlsxText(TestResponse $res): string
+    {
+        return collect($this->xlsxSheets($res))->flatten()->implode("\n");
     }
 }

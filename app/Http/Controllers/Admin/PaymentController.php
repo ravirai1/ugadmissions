@@ -8,6 +8,8 @@ use App\Models\Payment;
 use App\Models\PrintLog;
 use App\Services\Payments\GatewayManager;
 use App\Services\Payments\PaymentService;
+use App\Support\ApplicantExport;
+use App\Support\Excel;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\Request;
 use Symfony\Component\HttpFoundation\StreamedResponse;
@@ -83,32 +85,25 @@ class PaymentController extends Controller
     public function export(Request $request): StreamedResponse
     {
         AuditLog::record('payment.export', null, $request->only('status', 'gateway', 'purpose', 'q', 'from', 'to', 'duplicates'));
-        $query = $this->filtered($request)->with('application.user')->orderBy('id');
+        $payments = $this->filtered($request)->with(collect(ApplicantExport::WITH)->map(fn ($r) => 'application.'.$r)->all())->orderBy('id')->get();
 
-        return response()->streamDownload(function () use ($query) {
-            $out = fopen('php://output', 'w');
-            fwrite($out, "\xEF\xBB\xBF"); // UTF-8 BOM so Excel shows ₹ and names correctly
-            fputcsv($out, ['Order no', 'Receipt no', 'Application no', 'Name', 'CUET no', 'Email', 'Mobile', 'Gateway', 'Purpose', 'Amount', 'Status', 'Duplicate', 'Gateway ref', 'Bank ref', 'Mode', 'Initiated (IST)', 'Paid (IST)']);
-            $query->chunk(500, function ($rows) use ($out) {
-                foreach ($rows as $p) {
-                    $u = $p->application?->user;
-                    fputcsv($out, array_map([$this, 'csvSafe'], [
-                        $p->order_no, $p->receipt_no, $p->application?->application_no, $u?->name, $u?->cuet_no, $u?->email, $u?->mobile,
-                        $p->gatewayLabel(), $p->purposeLabel(), $p->amount, $p->status, $p->is_duplicate ? 'Yes' : 'No', $p->gateway_ref, $p->bank_ref, $p->pay_mode,
-                        $p->created_at?->timezone('Asia/Kolkata')->format('d-m-Y H:i'), $p->paid_at?->timezone('Asia/Kolkata')->format('d-m-Y H:i'),
-                    ]));
-                }
-            });
-            fclose($out);
-        }, 'payments-'.now()->format('Ymd-His').'.csv', ['Content-Type' => 'text/csv; charset=UTF-8']);
-    }
+        $rows = $payments->map(fn (Payment $p) => array_merge([
+            $p->order_no, (string) $p->receipt_no, $p->gatewayLabel(), $p->purposeLabel(), (float) $p->amount, $p->status, $p->is_duplicate ? 'Yes' : 'No',
+            (string) $p->gateway_ref, (string) $p->bank_ref, (string) $p->pay_mode, ApplicantExport::istTime($p->created_at), ApplicantExport::istTime($p->paid_at),
+        ], ApplicantExport::row($p->application)));
 
-    /** Stops spreadsheet formula injection from applicant-entered text. */
-    public function csvSafe($v): string
-    {
-        $v = (string) $v;
+        $totals = $payments->where('status', Payment::SUCCESS)->where('is_duplicate', false)
+            ->groupBy(fn ($p) => $p->gatewayLabel().' | '.$p->purposeLabel())
+            ->map(fn ($g, $k) => [...explode(' | ', $k), $g->count(), (float) $g->sum('amount')])->sortKeys()->values()->all();
 
-        return $v !== '' && in_array($v[0], ['=', '+', '-', '@', "\t", "\r"], true) ? "'".$v : $v;
+        return Excel::download('payments-'.now('Asia/Kolkata')->format('Ymd-Hi').'.xlsx', [
+            'Payments' => [
+                'headers' => array_merge(['Order no', 'Receipt no', 'Gateway', 'Purpose', 'Amount (Rs)', 'Status', 'Duplicate', 'Gateway ref', 'Bank ref', 'Mode', 'Initiated (IST)', 'Paid (IST)'], ApplicantExport::HEADERS),
+                'rows' => $rows,
+            ],
+            'Totals (successful)' => ['headers' => ['Gateway', 'Purpose', 'Payments', 'Amount (Rs)'], 'rows' => $totals],
+            ...ApplicantExport::breakdowns($payments->where('status', Payment::SUCCESS)->pluck('application')),
+        ]);
     }
 
     private function filtered(Request $request): Builder

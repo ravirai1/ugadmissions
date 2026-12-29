@@ -3,7 +3,8 @@
 @section('content')
 <div class="d-flex flex-wrap gap-2 mb-3">
     <a href="{{ route('admin.interviews.index') }}" class="btn btn-outline-secondary btn-sm">All courses</a>
-    @if ($letters->isNotEmpty())<a href="{{ route('admin.print.call-letters', ['course_id' => $course->id]) }}" target="_blank" rel="noopener" class="btn btn-outline-primary btn-sm"><i class="fas fa-print me-1"></i>Print all call letters</a>@endif
+    @if ($letters->isNotEmpty())<a href="{{ route('admin.print.call-letters', ['course_id' => $course->id]) }}" target="_blank" rel="noopener" class="btn btn-outline-primary btn-sm"><i class="fas fa-print me-1"></i>Print all call letters</a>
+        <a href="{{ route('admin.interviews.export', ['course' => $course->id]) }}" class="btn btn-success btn-sm"><i class="fas fa-file-excel me-1"></i>Export to Excel</a>@endif
     <a href="{{ route('admin.merit.show', $course) }}" class="btn btn-outline-primary btn-sm">Merit list</a>
     <form method="POST" action="{{ route('admin.interviews.lock', $course) }}" class="ms-auto" data-confirm="{{ $locked ? 'Unlock marks? Seat allotment will leave this course out until it is finalised again.' : 'Finalise marks? Attendance and marks can no longer be changed, and the course goes into seat allotment.' }}">
         @csrf <input type="hidden" name="lock" value="{{ $locked ? 0 : 1 }}">
