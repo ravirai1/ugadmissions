@@ -106,15 +106,15 @@ class PanelController extends Controller
             $byMember = $l->marks->keyBy('admin_id');
 
             return [
-                $i + 1, (string) $app->user?->name, $app->application_no, (string) $app->user?->cuet_no, $app->residence ? 'Yes' : 'No',
+                $i + 1, (string) $app->user?->name, (string) $app->gender, $app->application_no, (string) $app->user?->cuet_no, $app->residence ? 'Yes' : 'No',
                 (string) $app->user?->email, (string) $app->user?->mobile, $course->name, $r['category'],
-                ucfirst((string) $l->attendance) ?: 'Not marked', $r['cuet'],
+                (string) $l->interview_date?->format('d-m-Y'), (string) $l->reporting_time, ucfirst((string) $l->attendance) ?: 'Not marked', $r['cuet'],
                 ...$members->map(fn ($m) => isset($byMember[$m->id]) ? (float) $byMember[$m->id]->marks : '')->all(),
                 $scored ? $r['interview'] : '', $scored ? $r['total'] : '', '',
             ];
         });
 
-        $width = 14 + $members->count();
+        $width = 17 + $members->count();
         $blank = array_fill(0, $width, '');
         $line = fn (string $text) => array_replace($blank, [1 => $text]);
         $footer = [$blank, $line('Course: '.$course->name.($date ? ', interview on '.Carbon::parse($date)->format('d-m-Y') : ', all interview dates')), $line('Printed (IST): '.now('Asia/Kolkata')->format('d-m-Y H:i')), $blank];
@@ -124,7 +124,7 @@ class PanelController extends Controller
         $footer[] = $line('Head of Department / TFA nominee: ____________________      Signature: ____________________');
 
         return Excel::download(str('marks-'.$course->code.($date ? '-'.$date : ''))->slug().'.xlsx', ['Marks for signature' => [
-            'headers' => ['S.No', 'Name', 'Application no', 'CUET no', 'Residence', 'Email', 'Mobile', 'Course', 'Category', 'Attendance',
+            'headers' => ['S.No', 'Name', 'Gender', 'Application no', 'CUET no', 'Residence', 'Email', 'Mobile', 'Course', 'Category', 'Interview date', 'Interview time', 'Attendance',
                 'CUET ('.MeritService::cuetWeight().'%)', ...$members->map(fn ($m) => $m->name.' (out of '.$max.')')->all(),
                 'Interview ('.$max.'%)', 'Total (100)', 'Candidate signature'],
             'rows' => [...$rows->all(), ...$footer],
