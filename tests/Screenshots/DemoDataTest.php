@@ -97,7 +97,15 @@ class DemoDataTest extends TestCase
         $this->assertTrue($this->pay()->isSuccess());
         $choice = $app->courses()->first();
         CallLetter::create(['application_id' => $app->id, 'application_course_id' => $choice->id, 'course_id' => $choice->course_id,
-            'interview_date' => now()->addDays(10)->toDateString(), 'reporting_time' => '09:30', 'venue' => 'Seminar Room, Main Building', 'issued_by' => $super->id]);
+            'interview_date' => now()->addDays(10)->toDateString(), 'reporting_time' => '09:30', 'venue' => 'Seminar Room, Main Building', 'issued_by' => $super->id,
+            ...collect(\App\Services\MeritService::cuetPart($choice))->mapWithKeys(fn ($v, $k) => ['cuet_'.$k => $v])->all()]);
+        // interview done: present, marked by two panel members
+        $letter = CallLetter::where('application_id', $app->id)->first();
+        $letter->forceFill(['attendance' => CallLetter::PRESENT, 'attendance_at' => now()])->save();
+        foreach ([['Dr. Anil Kumar (Panel)', 'panel1@demo.test', 12.5], ['Dr. Susan John (Panel)', 'panel2@demo.test', 13]] as [$name, $email, $marks]) {
+            $member = \App\Models\Admin::create(['name' => $name, 'email' => $email, 'password' => 'Demo@12345Staff', 'role' => \App\Support\Roles::INTERVIEW_PANEL, 'department_id' => $choice->course->department_id, 'is_active' => true, 'must_change_password' => false]);
+            \App\Models\InterviewMark::create(['call_letter_id' => $letter->id, 'admin_id' => $member->id, 'marks' => $marks]);
+        }
 
         // Website content
         Notice::create(['title' => 'UG Admissions 2027: online applications open', 'body' => 'Applications for undergraduate admission 2027-28 are now open on this portal.', 'audience' => 'public', 'is_published' => true, 'is_pinned' => true, 'in_ticker' => true, 'published_at' => now(), 'created_by' => $super->id]);
