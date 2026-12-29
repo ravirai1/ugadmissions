@@ -322,4 +322,36 @@ class InterviewMeritTest extends TestCase
         $this->assertArrayNotHasKey($cniTwo->id, $assigned);
         $this->as($admin)->get($this->base."/merit/{$this->phy->id}?category=CST")->assertOk()->assertSee('CstOne')->assertDontSee('CniTwo');
     }
+
+    public function test_online_interview_letters_show_link_and_admin_instructions(): void
+    {
+        $asha = $this->candidate('Asha', [[$this->phy, 1, 600]]);
+        $admin = $this->staff(Roles::ADMIN);
+        $choices = ApplicationCourse::where('application_id', $asha->id)->pluck('id')->all();
+        $url = $this->base."/interviews/course/{$this->phy->id}/issue";
+        $base = ['interview_date' => now()->addDays(3)->toDateString(), 'reporting_time' => '10:00 AM', 'venue' => 'Online (Google Meet)', 'choices' => $choices, 'mode' => 'online'];
+
+        $this->as($admin)->post($url, $base)->assertSessionHasErrors('meeting_link');
+        $this->as($admin)->post($url, $base + ['meeting_link' => 'http://meet.example.com/x'])->assertSessionHasErrors('meeting_link');
+
+        // admin writes the instructions
+        $this->as($this->staff(Roles::PRINT))->get($this->base.'/interviews/instructions')->assertForbidden();
+        $this->as($admin)->get($this->base.'/interviews/instructions')->assertOk()->assertSee('Online interview');
+        $this->as($admin)->put($this->base.'/interviews/instructions', ['online' => "Keep your camera on.\n\nJoin 15 minutes early.", 'in_person' => 'Bring your ID.'])->assertSessionHasNoErrors();
+
+        $this->as($admin)->post($url, $base + ['meeting_link' => 'https://meet.google.com/abc-defg-hij', 'email' => 1])->assertSessionHasNoErrors();
+        $letter = CallLetter::firstOrFail();
+        $this->assertTrue($letter->isOnline());
+
+        $this->actingAs($asha->user)->get('/applicant/dashboard')->assertSee('Called for an online interview')->assertSee('https://meet.google.com/abc-defg-hij', false);
+        $this->actingAs($asha->user)->get("/applicant/call-letter/{$letter->id}")->assertOk()
+            ->assertSee('Online interview')->assertSee('https://meet.google.com/abc-defg-hij', false)
+            ->assertSeeInOrder(['Instructions', 'Keep your camera on.', 'Join 15 minutes early.'])
+            ->assertDontSee('Bring your ID.')->assertDontSee('Show at the attendance desk');
+        Notification::assertSentTo($asha->user, CallLetterIssued::class, function ($n) use ($asha) {
+            $text = implode("\n", $n->toMail($asha->user)->introLines);
+
+            return str_contains($text, 'https://meet.google.com/abc-defg-hij') && str_contains($text, 'Keep your camera on.');
+        });
+    }
 }

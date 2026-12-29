@@ -286,6 +286,8 @@ Route::prefix(config('admissions.admin_path'))->name('admin.')->group(function (
             Route::prefix('interviews')->name('interviews.')->controller(Admin\InterviewController::class)->group(function () {
                 Route::get('/', 'index')->name('index');
                 Route::get('/summary', 'summary')->name('summary');
+                Route::get('/instructions', 'instructions')->name('instructions');
+                Route::put('/instructions', 'saveInstructions')->name('instructions.save');
                 Route::get('/course/{course}', 'course')->name('course')->whereNumber('course');
                 Route::post('/course/{course}/issue', 'issue')->name('issue')->whereNumber('course');
                 Route::post('/course/{course}/lock', 'lock')->name('lock')->whereNumber('course');

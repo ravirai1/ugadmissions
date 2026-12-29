@@ -47,22 +47,29 @@
                 <tr><th>Course</th><td><strong>{{ $l->course->name }}</strong></td></tr>
                 <tr><th>Interview date</th><td><strong>{{ $l->interview_date->format('l, d M Y') }}</strong></td></tr>
                 <tr><th>Reporting time</th><td><strong>{{ $l->reporting_time }}</strong></td></tr>
-                <tr><th>Venue</th><td>{{ $l->venue }}</td></tr>
+                <tr><th>Mode</th><td><strong>{{ $l->isOnline() ? 'Online interview' : 'In person' }}</strong></td></tr>
+                <tr><th>{{ $l->isOnline() ? 'Platform' : 'Venue' }}</th><td>{{ $l->venue }}</td></tr>
+                @if ($l->isOnline() && $l->meeting_link)
+                    <tr><th>Meeting link</th><td class="text-break"><a href="{{ $l->meeting_link }}" target="_blank" rel="noopener noreferrer">{{ $l->meeting_link }}</a></td></tr>
+                @endif
             </table>
             <div class="text-center">
                 @if ($photo)<img src="{{ $photoUrl($photo) }}" alt="Photo" class="photo d-block mb-2">@endif
-                <img src="{{ \App\Services\InterviewService::qr($l) }}" alt="QR code for attendance" class="qr">
-                <div class="small text-muted">Show at the attendance desk</div>
+                @unless ($l->isOnline())
+                    <img src="{{ \App\Services\InterviewService::qr($l) }}" alt="QR code for attendance" class="qr">
+                    <div class="small text-muted">Show at the attendance desk</div>
+                @endunless
             </div>
         </div>
+        @if ($l->isOnline() && $l->meeting_link)
+            <div class="no-print mb-3"><a href="{{ $l->meeting_link }}" target="_blank" rel="noopener noreferrer" class="btn btn-success btn-sm">Join the online interview</a> <span class="small text-muted">Join 15 minutes before the reporting time.</span></div>
+        @endif
 
-        <h6>Please note</h6>
+        <h6>Instructions</h6>
         <ol class="small mb-4">
-            <li>Report at the venue at the time given above. Late arrivals may not be interviewed.</li>
-            <li>Bring this call letter (printed or on your phone), a government photo ID, and the originals of the documents you uploaded, with one set of self-attested photocopies.</li>
-            <li>Christian-category applicants must also bring the original baptism certificate and the priest's letter.</li>
-            <li>The merit list is made out of 100: 85 from your verified CUET (UG) 2027 score and 15 from the interview.</li>
-            <li>Being called for an interview does not guarantee admission.</li>
+            @foreach (\App\Support\InterviewInstructions::lines($l->mode) as $line)
+                <li>{{ $line }}</li>
+            @endforeach
         </ol>
         <div class="d-flex justify-content-between small text-muted border-top pt-2">
             <span>This is a computer-generated call letter and needs no signature.</span>
