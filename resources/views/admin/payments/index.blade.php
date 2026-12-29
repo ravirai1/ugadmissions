@@ -59,7 +59,7 @@
                 @csrf
                 <button class="btn btn-warning btn-sm" type="submit"><i class="fas fa-sync me-1"></i>Check all unconfirmed with the gateways</button>
             </form>
-            <a class="btn btn-success btn-sm" href="{{ route('admin.payments.export', request()->query()) }}"><i class="fas fa-file-excel me-1"></i>Export to Excel (CSV)</a>
+            <a class="btn btn-success btn-sm" href="{{ route('admin.payments.export', request()->query()) }}"><i class="fas fa-file-excel me-1"></i>Export to Excel</a>
             @foreach ($byGateway as $g => $row)
                 <span class="badge bg-light text-dark border align-self-center">{{ $gatewayLabels[$g] ?? $g }}: {{ number_format($row->n) }} paid · ₹{{ number_format((float) $row->total) }}</span>
             @endforeach

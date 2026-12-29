@@ -335,9 +335,15 @@ class PaymentTest extends TestCase
         $this->asStaff(Roles::ACCOUNTS)->get("$base/payments/{$p->id}")->assertOk()->assertSee($p->receipt_no);
         $this->asStaff(Roles::PRINT)->get("$base/payments/{$p->id}/receipt")->assertOk()->assertSee($p->receipt_no);
 
-        $csv = $this->asStaff(Roles::ACCOUNTS)->get("$base/payments/export")->assertOk()->streamedContent();
-        $this->assertStringContainsString($p->order_no, $csv);
-        $this->assertStringContainsString($p->receipt_no, $csv);
+        $sheets = $this->xlsxSheets($this->asStaff(Roles::ACCOUNTS)->get("$base/payments/export")->assertOk());
+        $this->assertSame(['Payments', 'Totals (successful)', 'Category-wise', 'Gender', 'Residence', 'Current state', 'Permanent state', 'State belongs to'], array_keys($sheets));
+        $header = $sheets['Payments'][0];
+        $row = array_combine($header, $sheets['Payments'][1]);
+        $this->assertSame($p->order_no, $row['Order no']);
+        $this->assertSame($p->receipt_no, $row['Receipt no']);
+        $this->assertSame($p->application->application_no, $row['Application no']);
+        $this->assertSame('Paid', $row['Fee']);
+        $this->assertSame(1, (int) $sheets['Category-wise'][1][1]);
     }
 
     public function test_admin_bulk_check_of_unconfirmed_payments(): void

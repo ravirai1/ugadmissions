@@ -150,6 +150,17 @@ class InterviewMeritTest extends TestCase
         $this->as($p1)->post($this->base."/panel/{$this->phy->id}", ['marks' => [$letter->id => 15]])->assertSessionHasErrors('locked');
         $this->assertSame(12.75, $letter->refresh()->interviewScore());
 
+        // Excel list of letters, per course and for all courses
+        $sheets = $this->xlsxSheets($this->as($admin)->get($this->base.'/interviews/export?course='.$this->phy->id)->assertOk());
+        $this->assertCount(3, $sheets['Call letters']);
+        $row = array_combine($sheets['Call letters'][0], $sheets['Call letters'][1]);
+        $this->assertSame($letter->letter_no, $row['Letter no']);
+        $this->assertSame('Present', $row['Attendance']);
+        $this->assertEquals(12.75, $row['Interview score']);
+        $this->assertSame([$this->phy->name, 2, 0, 1, 1], array_map(fn ($v) => is_numeric($v) ? (int) $v : $v, $sheets['By course'][1]));
+        $this->assertCount(3, $this->xlsxSheets($this->as($admin)->get($this->base.'/interviews/export')->assertOk())['Call letters']);
+        $this->as($p1)->get($this->base.'/interviews/export')->assertForbidden();
+
         // print desk prints call letters
         $this->as($this->staff(Roles::PRINT))->get($this->base.'/print/call-letters?course_id='.$this->phy->id)->assertOk()->assertSee($letter->letter_no)->assertSee($raviLetter->letter_no);
     }

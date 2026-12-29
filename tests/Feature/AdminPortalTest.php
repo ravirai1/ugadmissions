@@ -184,9 +184,15 @@ class AdminPortalTest extends TestCase
         $this->as($admin)->get("$this->base/applications?gender=Male")->assertDontSee('SSC27000001');
         $this->as($admin)->get("$this->base/applications?gender=Female&residence=1&category=CHRISTIAN")->assertSee('SSC27000001');
 
-        $res = $this->as($admin)->get("$this->base/applications/export?fee=paid")->assertOk();
-        $this->assertStringContainsString('spreadsheetml', $res->headers->get('Content-Type'));
-        $this->assertStringStartsWith('PK', $res->streamedContent()); // xlsx is a zip
+        $sheets = $this->xlsxSheets($this->as($admin)->get("$this->base/applications/export?fee=paid")->assertOk());
+        $row = array_combine($sheets['Applications'][0], $sheets['Applications'][1]);
+        $this->assertSame('SSC27000001', $row['Application no']);
+        $this->assertSame('Female', $row['Gender']);
+        $this->assertSame('Yes', $row['Residence']);
+        $this->assertSame('Paid', $row['Fee']);
+        $this->assertArrayHasKey('Amount paid (Rs)', $row);
+        $this->assertSame([['Female', 1]], array_map(fn ($r) => [$r[0], (int) $r[1]], array_slice($sheets['Gender'], 1)));
+        $this->assertStringContainsString('Christian', $sheets['Category-wise'][1][0]);
     }
 
     public function test_dashboard_statistics_and_export(): void

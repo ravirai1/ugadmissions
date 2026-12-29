@@ -11,6 +11,7 @@
     @foreach (\App\Models\Scrutiny::STATUSES as $k => $label)
         <a href="{{ route('admin.scrutiny.index', [$type, 'status' => $k]) }}" class="btn btn-sm {{ request('status') === $k ? 'btn-primary' : 'btn-outline-secondary' }}">{{ $label }} ({{ $counts[$k] ?? 0 }})</a>
     @endforeach
+    <a href="{{ route('admin.scrutiny.index', [$type, 'status' => 'all']) }}" class="btn btn-sm {{ request('status') === 'all' ? 'btn-primary' : 'btn-outline-secondary' }}">All ({{ $total }})</a>
     <span class="ms-auto small text-muted align-self-center">Total {{ $total }} · <span data-autorefresh="60">refreshes every minute</span></span>
 </div>
 
@@ -35,7 +36,11 @@
                     </div>
                 @endif
             @endif
-            <div class="col-md-2"><button class="btn btn-primary btn-sm">Filter</button></div>
+            <div class="col d-flex gap-2 align-items-start">
+                <button class="btn btn-primary btn-sm">Filter</button>
+                <a href="{{ route('admin.scrutiny.export', [$type, ...request()->except('page')]) }}" class="btn btn-success btn-sm ms-auto"><i class="fas fa-file-excel me-1"></i>Export this list</a>
+                <a href="{{ route('admin.scrutiny.export', [$type, 'status' => 'all']) }}" class="btn btn-outline-success btn-sm"><i class="fas fa-file-excel me-1"></i>Export all</a>
+            </div>
         </form>
 
         <div class="table-responsive">

@@ -8,6 +8,8 @@ use App\Models\CallLetter;
 use App\Models\Course;
 use App\Models\Setting;
 use App\Services\InterviewService;
+use App\Support\ApplicantExport;
+use App\Support\Excel;
 use App\Support\InterviewInstructions;
 use Illuminate\Http\Request;
 use Illuminate\Support\Carbon;
@@ -50,6 +52,37 @@ class InterviewController extends Controller
             'byCourse' => $rows->groupBy('course_id')->map(fn ($g) => ['issued' => $sum($g, 'issued'), 'present' => $sum($g, 'present'), 'absent' => $sum($g, 'absent'), 'unmarked' => $sum($g, 'unmarked'), 'marked' => $sum($g, 'marked')]),
             'courses' => $courses,
             'totals' => $totals,
+        ]);
+    }
+
+    /** Excel list of issued call letters, for one course (?course=) or all, with applicant details. */
+    public function export(Request $request)
+    {
+        $course = $request->integer('course') ?: null;
+        $letters = CallLetter::when($course, fn ($q) => $q->where('course_id', $course))
+            ->with([...collect(ApplicantExport::WITH)->map(fn ($r) => 'application.'.$r)->all(), 'course', 'marks'])
+            ->orderBy('course_id')->orderBy('interview_date')->orderBy('id')->get();
+        AuditLog::record('call_letters.export', null, ['course' => $course, 'count' => $letters->count()]);
+
+        $rows = $letters->map(fn (CallLetter $l) => array_merge([
+            (string) $l->letter_no, (string) $l->course?->name, $l->isOnline() ? 'Online' : 'In person', (string) $l->interview_date?->format('d-m-Y'),
+            (string) $l->reporting_time, (string) $l->venue, (string) $l->meeting_link, ApplicantExport::istTime($l->emailed_at),
+            ucfirst((string) $l->attendance), $l->interviewScore() ?? '',
+        ], ApplicantExport::row($l->application)));
+
+        $byCourse = $letters->groupBy(fn ($l) => (string) $l->course?->name)->sortKeys()->map(fn ($g, $name) => [
+            $name, $g->count(), $g->filter->isOnline()->count(), $g->where('attendance', CallLetter::PRESENT)->count(), $g->where('attendance', CallLetter::ABSENT)->count(),
+        ])->values()->all();
+
+        $name = $course ? 'call-letters-'.(Course::whereKey($course)->value('code') ?? $course) : 'call-letters-all';
+
+        return Excel::download(str($name)->slug().'-'.now('Asia/Kolkata')->format('Ymd-Hi').'.xlsx', [
+            'Call letters' => [
+                'headers' => array_merge(['Letter no', 'Course', 'Mode', 'Interview date', 'Reporting time', 'Venue', 'Meeting link', 'Emailed (IST)', 'Attendance', 'Interview score'], ApplicantExport::HEADERS),
+                'rows' => $rows,
+            ],
+            'By course' => ['headers' => ['Course', 'Letters issued', 'Online', 'Present', 'Absent'], 'rows' => $byCourse],
+            ...ApplicantExport::breakdowns($letters->pluck('application')),
         ]);
     }
 

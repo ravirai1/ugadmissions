@@ -3,8 +3,11 @@
 namespace App\Http\Controllers\Admin;
 
 use App\Http\Controllers\Controller;
+use App\Models\AuditLog;
 use App\Models\ScrutinyAppeal;
 use App\Services\AppealService;
+use App\Support\ApplicantExport;
+use App\Support\Excel;
 use App\Support\Roles;
 use Illuminate\Http\Request;
 use RuntimeException;
@@ -22,6 +25,27 @@ class AppealController extends Controller
                 ->latest('id')->paginate(25)->withQueryString(),
             'counts' => ScrutinyAppeal::selectRaw('status, count(*) as n')->groupBy('status')->pluck('n', 'status'),
             'status' => $status,
+        ]);
+    }
+
+    public function export(Request $request)
+    {
+        $status = $request->validate(['status' => ['nullable', 'in:all,'.implode(',', array_keys(ScrutinyAppeal::STATUSES))]])['status'] ?? 'all';
+        $appeals = ScrutinyAppeal::with([...collect(ApplicantExport::WITH)->map(fn ($r) => 'application.'.$r)->all(), 'scrutiny.applicationCourse.course', 'decidedBy'])
+            ->when($status !== 'all', fn ($q) => $q->where('status', $status))->orderBy('id')->get();
+        AuditLog::record('appeal.export', null, ['status' => $status, 'count' => $appeals->count()]);
+
+        $rows = $appeals->map(fn (ScrutinyAppeal $a) => array_merge([
+            ApplicantExport::istTime($a->created_at), $a->scrutiny?->type === 'religious' ? 'Religious' : 'Academic: '.$a->scrutiny?->applicationCourse?->course?->name,
+            $a->statusLabel(), (string) $a->rejection_remarks, (string) $a->reason, (string) $a->decision_remarks, (string) $a->decidedBy?->name, ApplicantExport::istTime($a->decided_at),
+        ], ApplicantExport::row($a->application)));
+
+        return Excel::download('appeals-'.now('Asia/Kolkata')->format('Ymd-Hi').'.xlsx', [
+            'Appeals' => [
+                'headers' => array_merge(['Received (IST)', 'Scrutiny', 'Status', 'Rejection remarks', 'Appeal reason', 'Decision remarks', 'Decided by', 'Decided (IST)'], ApplicantExport::HEADERS),
+                'rows' => $rows,
+            ],
+            ...ApplicantExport::breakdowns($appeals->pluck('application')),
         ]);
     }
 
