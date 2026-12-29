@@ -12,7 +12,12 @@ class CallLetter extends Model
 
     public const ABSENT = 'absent';
 
-    protected $fillable = ['application_id', 'application_course_id', 'course_id', 'interview_date', 'reporting_time', 'venue', 'qr_token', 'issued_by'];
+    protected $fillable = ['application_id', 'application_course_id', 'course_id', 'interview_date', 'reporting_time', 'venue', 'mode', 'meeting_link', 'qr_token', 'issued_by'];
+
+    public function isOnline(): bool
+    {
+        return $this->mode === 'online';
+    }
 
     protected function casts(): array
     {

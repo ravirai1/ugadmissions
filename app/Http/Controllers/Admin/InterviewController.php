@@ -6,9 +6,12 @@ use App\Http\Controllers\Controller;
 use App\Models\AuditLog;
 use App\Models\CallLetter;
 use App\Models\Course;
+use App\Models\Setting;
 use App\Services\InterviewService;
+use App\Support\InterviewInstructions;
 use Illuminate\Http\Request;
 use Illuminate\Support\Carbon;
+use Illuminate\Validation\Rule;
 
 /** Admin: issue interview call letters course-wise and finalise marks. */
 class InterviewController extends Controller
@@ -69,15 +72,41 @@ class InterviewController extends Controller
         $data = $request->validate([
             'interview_date' => ['required', 'date', 'after_or_equal:today'],
             'reporting_time' => ['required', 'string', 'max:20'],
+            'mode' => ['nullable', Rule::in(array_keys(InterviewInstructions::MODES))], // missing = in person
             'venue' => ['required', 'string', 'max:250'],
+            'meeting_link' => ['exclude_unless:mode,online', 'required', 'url:https', 'max:500'],
             'choices' => ['required', 'array', 'min:1'],
             'choices.*' => ['integer'],
-        ], ['choices.required' => 'Tick at least one candidate.']);
+        ], [
+            'choices.required' => 'Tick at least one candidate.',
+            'meeting_link.required' => 'Give the meeting link for an online interview.',
+            'meeting_link.url' => 'The meeting link must start with https://',
+        ]);
 
         $choices = $this->interviews->eligible($course)->whereIn('id', array_map('intval', $data['choices']));
-        $letters = $this->interviews->issue($course, $choices, $data['interview_date'], $data['reporting_time'], $data['venue'], $request->user('admin'), $request->boolean('email', true));
+        $letters = $this->interviews->issue($course, $choices, $data['interview_date'], $data['reporting_time'], $data['venue'], $request->user('admin'), $request->boolean('email', true),
+            ['mode' => $data['mode'] ?? 'in_person', 'meeting_link' => $data['meeting_link'] ?? null]);
 
         return back()->with('status', "{$letters->count()} call letters issued".($request->boolean('email', true) ? ' and emailed.' : '.'));
+    }
+
+    /** Instructions shown below the interview details on call letters, for online and in-person interviews. */
+    public function instructions()
+    {
+        return view('admin.interviews.instructions', ['texts' => InterviewInstructions::all(), 'modes' => InterviewInstructions::MODES]);
+    }
+
+    public function saveInstructions(Request $request)
+    {
+        $data = $request->validate([
+            'online' => ['required', 'string', 'max:5000'],
+            'in_person' => ['required', 'string', 'max:5000'],
+        ]);
+        $before = InterviewInstructions::all();
+        Setting::put(InterviewInstructions::KEY, $data, $request->user('admin')->id);
+        AuditLog::record('interview.instructions', null, ['before' => $before, 'after' => $data]);
+
+        return back()->with('status', 'Instructions saved. Call letters show the new text straight away.');
     }
 
     public function cancel(CallLetter $letter)

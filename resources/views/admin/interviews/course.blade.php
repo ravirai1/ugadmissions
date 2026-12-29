@@ -21,7 +21,16 @@
             <div class="row g-2 mb-3">
                 <div class="col-md-3"><label class="form-label small" for="interview_date">Interview date</label><input type="date" class="form-control form-control-sm" id="interview_date" name="interview_date" value="{{ old('interview_date') }}" required></div>
                 <div class="col-md-2"><label class="form-label small" for="reporting_time">Reporting time</label><input class="form-control form-control-sm" id="reporting_time" name="reporting_time" value="{{ old('reporting_time', '09:00 AM') }}" required></div>
-                <div class="col-md-5"><label class="form-label small" for="venue">Venue</label><input class="form-control form-control-sm" id="venue" name="venue" value="{{ old('venue', $venue) }}" required></div>
+                <div class="col-md-3">
+                    <label class="form-label small d-block">Interview mode</label>
+                    <div class="form-check form-check-inline"><input class="form-check-input" type="radio" name="mode" id="mode-online" value="online" @checked(old('mode', 'online') === 'online')><label class="form-check-label small" for="mode-online">Online</label></div>
+                    <div class="form-check form-check-inline"><input class="form-check-input" type="radio" name="mode" id="mode-in_person" value="in_person" @checked(old('mode') === 'in_person')><label class="form-check-label small" for="mode-in_person">In person</label></div>
+                </div>
+                <div class="col-md-4"><label class="form-label small" for="venue">Venue / platform</label><input class="form-control form-control-sm @error('venue') is-invalid @enderror" id="venue" name="venue" value="{{ old('venue', 'Online (Google Meet)') }}" required>
+                    <div class="form-text">For online: the platform, e.g. Online (Google Meet). For in person: {{ $venue }}</div></div>
+                <div class="col-md-6"><label class="form-label small" for="meeting_link">Meeting link (online only)</label><input type="url" class="form-control form-control-sm @error('meeting_link') is-invalid @enderror" id="meeting_link" name="meeting_link" value="{{ old('meeting_link') }}" maxlength="500" placeholder="https://meet.google.com/...">
+                    @error('meeting_link')<div class="invalid-feedback">{{ $message }}</div>@enderror
+                    <div class="form-text">Printed on each call letter and in the email. <a href="{{ route('admin.interviews.instructions') }}">Edit the instructions</a> shown below it.</div></div>
                 <div class="col-md-2 d-flex align-items-end"><div class="form-check"><input class="form-check-input" type="checkbox" name="email" value="1" id="email" checked><label class="form-check-label small" for="email">Email letters</label></div></div>
             </div>
             <div class="table-responsive" style="max-height: 420px; overflow-y: auto">
@@ -55,7 +64,7 @@
                     <td>{{ $l->letter_no }}</td>
                     <td>{{ $l->application->application_no }}</td>
                     <td>{{ $l->application->user->name }}</td>
-                    <td>{{ $l->interview_date->format('d M Y') }}, {{ $l->reporting_time }}</td>
+                    <td>{{ $l->interview_date->format('d M Y') }}, {{ $l->reporting_time }}<br><span class="badge {{ $l->isOnline() ? 'bg-info' : 'bg-secondary' }}">{{ $l->isOnline() ? 'Online' : 'In person' }}</span></td>
                     <td>@if ($l->attendance === 'present')<span class="badge bg-success">Present</span>@elseif ($l->attendance === 'absent')<span class="badge bg-danger">Absent</span>@else<span class="text-muted small">Not marked</span>@endif</td>
                     <td class="text-end">{{ $l->interviewScore() ?? '–' }} @if ($l->marks->isNotEmpty())<span class="small text-muted">({{ $l->marks->count() }} members)</span>@endif</td>
                     <td class="text-end">
