@@ -52,7 +52,7 @@
                     </div>
                     <h6 class="mb-1">{{ $u->title }}</h6>
                     @if ($u->body)<div class="small" style="white-space: pre-line">{{ $u->body }}</div>@endif
-                    @if ($u->link_url)<a class="small" href="{{ $u->link_url }}" target="_blank" rel="noopener nofollow">{{ $u->link_label ?: 'Read the notice' }} <i class="fa fa-external-link-alt ms-1"></i></a>@endif
+                    @if ($u->link_url)<a class="small" href="{{ $u->link_url }}" target="_blank" rel="noopener nofollow">@if (str_ends_with(strtolower(parse_url($u->link_url, PHP_URL_PATH) ?? ''), '.pdf'))<i class="fa fa-file-pdf text-danger me-1"></i>@endif{{ $u->link_label ?: 'Read the notice' }} <i class="fa fa-external-link-alt ms-1"></i></a>@endif
                 </article>
             @empty
                 <p class="text-muted">No updates yet. Announcements from NTA and the University of Delhi will appear here.</p>

@@ -25,7 +25,7 @@ class CuetPageTest extends TestCase
     public function test_public_page_shows_updates_dates_links_and_course_subjects(): void
     {
         $this->seed([MasterDataSeeder::class, CuetSeeder::class]);
-        CuetUpdate::create(['category' => 'news', 'title' => 'CUET-UG 2027 registration opens', 'body' => 'Apply on the NTA site.', 'source' => 'nta', 'is_published' => true, 'is_pinned' => true, 'published_at' => now()]);
+        CuetUpdate::create(['category' => 'news', 'title' => 'CUET-UG 2027 registration opens', 'body' => 'Apply on the NTA site.', 'link_url' => 'https://cuet.nta.nic.in/notice.pdf', 'source' => 'nta', 'is_published' => true, 'is_pinned' => true, 'published_at' => now()]);
         CuetUpdate::create(['category' => 'advisory', 'title' => 'Advisory on fake websites', 'source' => 'du', 'is_published' => true, 'published_at' => now()->subDays(10)]);
         CuetUpdate::create(['category' => 'news', 'title' => 'Draft item', 'source' => 'nta', 'is_published' => false]);
         CuetUpdate::create(['category' => 'date', 'title' => 'Last date to register', 'event_date' => now()->addDays(5)->toDateString(), 'source' => 'nta', 'is_published' => true, 'published_at' => now()]);
@@ -38,7 +38,8 @@ class CuetPageTest extends TestCase
             ->assertSee('Upcoming')->assertSee('Over')
             ->assertSee('https://cuet.nta.nic.in/', false)
             ->assertSee(Course::where('code', 'BA-ECO')->value('name'))
-            ->assertSee('including Mathematics');
+            ->assertSee('including Mathematics')
+            ->assertSee('fa-file-pdf', false);
 
         $this->get('/cuet?type=advisory')->assertOk()->assertSee('Advisory on fake websites')->assertDontSee('CUET-UG 2027 registration opens</h6>', false);
         $this->get('/')->assertSee(route('cuet'), false); // menu link
