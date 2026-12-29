@@ -31,7 +31,7 @@ return [
     // One account (by email) is locked for login from every network after this many wrong passwords in the
     // window, so an attacker spreading guesses over many IPs is stopped too. Password reset still works.
     'account_lockout' => [
-        'max_attempts' => (int) env('ACCOUNT_LOCK_AFTER', 10),
+        'max_attempts' => (int) env('ACCOUNT_LOCK_AFTER', 3),
         'window_minutes' => (int) env('ACCOUNT_LOCK_MINUTES', 15),
     ],
 

@@ -113,7 +113,7 @@ class ApplicantAuthTest extends TestCase
         $max = config('admissions.lockout.applicant.max_attempts');
 
         for ($i = 0; $i < $max; $i++) {
-            $this->post('/login', ['email' => $user->email, 'password' => 'wrong', 'captcha' => 'test-pass']);
+            $this->post('/login', ['email' => "guess$i@example.com", 'password' => 'wrong', 'captcha' => 'test-pass']);
         }
 
         $this->assertTrue(BlockedIp::active()->where('guard', 'applicant')->exists());
@@ -123,6 +123,7 @@ class ApplicantAuthTest extends TestCase
 
     public function test_account_is_locked_after_many_wrong_passwords_from_different_networks(): void
     {
+        $this->assertSame(3, config('security.account_lockout.max_attempts'));
         config(['security.account_lockout.max_attempts' => 4]);
         Notification::fake();
         $super = Admin::create(['name' => 'Super', 'email' => 'super@example.com', 'password' => 'Super@Admin12345', 'role' => Roles::SUPER_ADMIN, 'is_active' => true]);
