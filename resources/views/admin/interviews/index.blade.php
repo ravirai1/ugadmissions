@@ -4,7 +4,7 @@
 <div class="card"><div class="card-body">
     <a href="{{ route('admin.interviews.summary') }}" class="btn btn-primary btn-sm float-end ms-3"><i class="fas fa-chart-bar me-1"></i>Attendance summary</a>
     <a href="{{ route('admin.interviews.instructions') }}" class="btn btn-outline-primary btn-sm float-end ms-3"><i class="fas fa-list-ol me-1"></i>Interview instructions</a>
-    <p class="small text-muted">Candidates become eligible for a course's interview when their fee is paid, academic scrutiny for that course is approved and (for Christian applicants) religious scrutiny is decided. Finalise marks once interviews are over; only finalised courses go into seat allotment.</p>
+    <p class="small text-muted">Candidates become eligible for a course's interview when their fee is paid, academic scrutiny for that course is approved and (for Christian applicants) religious scrutiny is also approved. A rejection by the TFA admin in either scrutiny means no call letter. Finalise marks once interviews are over; only finalised courses go into seat allotment.</p>
     <div class="table-responsive">
         <table class="table table-sm table-compact align-middle">
             <thead><tr><th>Course</th><th class="text-end">Eligible</th><th class="text-end">Letters issued</th><th class="text-end">Present</th><th class="text-end">Absent</th><th>Marks</th><th></th></tr></thead>

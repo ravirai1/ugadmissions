@@ -28,7 +28,7 @@ class InterviewService
         return (int) config('admissions.merit.interview_weight', 15);
     }
 
-    /** Course choices eligible for this course's interview (paid, academic scrutiny approved, religious part settled). */
+    /** Course choices eligible for this course's interview (paid, academic scrutiny approved, religious scrutiny approved for Christian categories). */
     public function eligible(Course $course): Collection
     {
         return ApplicationCourse::where('course_id', $course->id)->where('payment_status', 'paid')

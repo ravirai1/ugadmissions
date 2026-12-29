@@ -70,7 +70,7 @@
             @forelse ($rejected as $r)
                 <div class="border-bottom py-2 small">
                     <a href="{{ route('admin.scrutiny.show', $r) }}"><strong>{{ $r->application->application_no }}</strong></a> {{ $r->application->user->name }} ·
-                    {{ $r->type === 'academic' ? 'Academic – '.$r->applicationCourse?->course->name : 'Religious (treated as General)' }}
+                    {{ $r->type === 'academic' ? 'Academic – '.$r->applicationCourse?->course->name : 'Religious' }}
                     <div>{{ $r->remarks }}</div>
                     <span class="text-muted">{{ $r->reviewer?->name }}, {{ $ist($r->reviewed_at) }}</span>
                 </div>

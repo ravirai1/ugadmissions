@@ -211,7 +211,7 @@
                             <button class="btn btn-warning btn-sm" type="submit" name="action" value="review"><i class="fas fa-flag me-1"></i>Mark for review</button>
                         @endunless
                         @if ($isTfa)
-                            <button class="btn btn-danger btn-sm" type="submit" name="action" value="rejected"><i class="fas fa-times me-1"></i>{{ $s->type === 'religious' ? 'Reject (treat as General)' : 'Reject' }}</button>
+                            <button class="btn btn-danger btn-sm" type="submit" name="action" value="rejected"><i class="fas fa-times me-1"></i>Reject (final: no call letter)</button>
                         @endif
                     </div>
                 </div>
