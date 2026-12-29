@@ -39,6 +39,9 @@ Route::middleware('guest')->group(function () {
     Route::get('/login', [Applicant\AuthController::class, 'showLogin'])->name('login');
     Route::post('/login', [Applicant\AuthController::class, 'login'])->middleware(['ip.allowed:applicant', 'throttle:login']);
 
+    Route::get('/email/resend', [Applicant\VerificationController::class, 'resendForm'])->name('verification.resend');
+    Route::post('/email/resend', [Applicant\VerificationController::class, 'resendGuest'])->middleware('throttle:verify-resend')->name('verification.resend.send');
+
     Route::get('/forgot-password', [Applicant\PasswordResetController::class, 'request'])->name('password.request');
     Route::post('/forgot-password', [Applicant\PasswordResetController::class, 'email'])->middleware('throttle:forgot')->name('password.email');
     Route::get('/reset-password/{token}', [Applicant\PasswordResetController::class, 'reset'])->name('password.reset');
