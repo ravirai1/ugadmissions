@@ -54,6 +54,8 @@ class AppServiceProvider extends ServiceProvider
             'help-query' => [5, 10],
             'help-chat' => [20, 1],
             'help-poll' => [30, 1],
+            'mail-webhook' => [120, 1],
+            'mail-test' => [5, 10],
         ];
 
         foreach ($limits as $name => [$max, $minutes]) {

@@ -4,6 +4,7 @@ use App\Http\Controllers\Admin;
 use App\Http\Controllers\Applicant;
 use App\Http\Controllers\HelpController;
 use App\Http\Controllers\PageController;
+use App\Http\Controllers\SesWebhookController;
 use App\Support\ApplicationAccess;
 use App\Support\ApplicationSteps;
 use App\Support\MasterData;
@@ -126,6 +127,11 @@ Route::prefix('payment')->name('payment.')->controller(Applicant\PaymentControll
 });
 
 /*
+| Amazon SES bounce and complaint notifications via SNS (CSRF-exempt; trusted only after the SNS signature is checked)
+*/
+Route::post('/webhooks/ses', SesWebhookController::class)->middleware('throttle:mail-webhook')->name('webhooks.ses');
+
+/*
 | Staff panel (separate guard, non-obvious URL)
 */
 Route::prefix(config('admissions.admin_path'))->name('admin.')->group(function () {
@@ -192,6 +198,13 @@ Route::prefix(config('admissions.admin_path'))->name('admin.')->group(function (
         Route::middleware('role:'.Roles::SUPER_ADMIN)->group(function () {
             Route::get('/settings/fees', [Admin\SettingsController::class, 'fees'])->name('settings.fees');
             Route::put('/settings/fees', [Admin\SettingsController::class, 'updateFees'])->name('settings.fees.update');
+
+            Route::controller(Admin\EmailController::class)->prefix('email')->name('email.')->group(function () {
+                Route::get('/', 'index')->name('index');
+                Route::post('/test', 'test')->middleware('throttle:mail-test')->name('test');
+                Route::post('/suppressions', 'suppress')->name('suppress');
+                Route::delete('/suppressions/{suppression}', 'unsuppress')->name('unsuppress')->whereNumber('suppression');
+            });
 
             Route::controller(Admin\StaffController::class)->group(function () {
                 Route::get('/staff', 'index')->name('staff.index');

@@ -22,10 +22,11 @@ return [
         'key' => env('RESEND_API_KEY'),
     ],
 
+    // Amazon SES API. Use an IAM user allowed only ses:SendEmail / ses:SendRawEmail; falls back to the AWS_* keys.
     'ses' => [
-        'key' => env('AWS_ACCESS_KEY_ID'),
-        'secret' => env('AWS_SECRET_ACCESS_KEY'),
-        'region' => env('AWS_DEFAULT_REGION', 'us-east-1'),
+        'key' => env('SES_KEY', env('AWS_ACCESS_KEY_ID')),
+        'secret' => env('SES_SECRET', env('AWS_SECRET_ACCESS_KEY')),
+        'region' => env('SES_REGION', env('AWS_DEFAULT_REGION', 'ap-south-1')),
     ],
 
     'slack' => [
