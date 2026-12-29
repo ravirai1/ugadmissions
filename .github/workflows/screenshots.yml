@@ -27,7 +27,7 @@ jobs:
           cp .env.example .env
           php artisan key:generate
           touch database/demo.sqlite
-          sed -i -E '/^(APP_URL|DB_CONNECTION|DB_DATABASE|SESSION_DRIVER|SESSION_SECURE_COOKIE|CACHE_STORE|QUEUE_CONNECTION|MAIL_MAILER|ADMIN_OTP_ENABLED)=/d' .env
+          sed -i -E '/^(APP_URL|DB_CONNECTION|DB_DATABASE|SESSION_DRIVER|SESSION_SECURE_COOKIE|CACHE_STORE|QUEUE_CONNECTION|MAIL_MAILER|ADMIN_OTP_ENABLED|DOCUMENTS_DISK)=/d' .env
           cat >> .env <<ENV
           APP_URL=http://127.0.0.1:8000
           DB_CONNECTION=sqlite
@@ -38,9 +38,10 @@ jobs:
           QUEUE_CONNECTION=sync
           MAIL_MAILER=log
           ADMIN_OTP_ENABLED=false
+          DOCUMENTS_DISK=local
           ENV
           php artisan migrate:fresh --seed --force
-          DB_CONNECTION=sqlite DB_DATABASE=$PWD/database/demo.sqlite vendor/bin/phpunit tests/Screenshots/DemoDataTest.php
+          DB_CONNECTION=sqlite DB_DATABASE=$PWD/database/demo.sqlite DOCUMENTS_DISK=local vendor/bin/phpunit tests/Screenshots/DemoDataTest.php
           php artisan storage:link || true
 
       - name: Start the app
