@@ -21,6 +21,7 @@
 .hero-crest-wrap { width: 200px; height: 200px; border-radius: 50%; background: #fff; display: flex; align-items: center; justify-content: center; box-shadow: 0 12px 40px rgba(0,0,0,.35); border: 6px solid var(--ssc-gold); }
 .hero-crest { width: 120px; height: auto; }
 .auth-card { max-width: 520px; margin: 0 auto; }
+.auth-card.auth-card-wide { max-width: 860px; }
 .auth-card .card { border: 0; box-shadow: 0 10px 30px rgba(0,0,0,.08); border-top: 4px solid var(--bs-primary); }
 .form-label .req { color: var(--bs-primary); }
 .captcha-q { font-weight: 600; background: #f3f4f6; padding: .4rem .8rem; border-radius: .25rem; letter-spacing: 1px; user-select: none; }
