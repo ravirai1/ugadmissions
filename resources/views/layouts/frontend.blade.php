@@ -180,9 +180,7 @@
                     &copy; {{ date('Y') }} St. Stephen's College, University of Delhi. All rights reserved.
                 </div>
                 <div class="col-md-6 text-center text-md-end small">
-                    Designed &amp; Developed by <strong>IT Department, St. Stephen's College</strong><br>
-                    {{-- Required by the free Weldork template licence (CC BY 4.0). --}}
-                    <span class="text-muted">Template by <a href="https://htmlcodex.com" rel="noopener">HTML Codex</a></span>
+                    Designed &amp; Developed by <strong>Ravi Prakash Rai</strong>, IT Department, St. Stephen's College
                 </div>
             </div>
         </div>
