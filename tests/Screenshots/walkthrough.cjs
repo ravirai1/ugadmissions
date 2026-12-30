@@ -147,6 +147,22 @@ async function logout(context) {
   await go(page, `/${ADMIN}/merit/${cid}`, 'admin-merit-overall-tabs');
   await go(page, `/${ADMIN}/merit/${cid}?list=all`, 'admin-merit-all-candidates-tab');
   await go(page, `/${ADMIN}/merit/${cid}?list=present`, 'admin-merit-present-tab');
+
+  // One audit log for everyone
+  await go(page, `/${ADMIN}/security/audit-log`, 'admin-audit-log-everyone');
+  await go(page, `/${ADMIN}/security/audit-log?actor=applicant`, 'admin-audit-log-applicant-changes');
+  await go(page, `/${ADMIN}/security/audit-log?actor=staff`, 'admin-audit-log-staff-actions');
+  await page.goto(`${BASE}/${ADMIN}/applications`, { waitUntil: 'networkidle' });
+  const histApp = page.locator('table a[href*="/applications/"]').first();
+  if (await histApp.count()) {
+    await page.goto(await histApp.getAttribute('href'), { waitUntil: 'networkidle' });
+    await shot(page, 'admin-application-history-button', false);
+    const hist = page.locator('a:has-text("History (audit log)")').first();
+    if (await hist.count()) {
+      await page.goto(await hist.getAttribute('href'), { waitUntil: 'networkidle' });
+      await shot(page, 'admin-audit-log-one-application');
+    }
+  }
   await logout(context);
 
   // Account locked after 3 wrong passwords
