@@ -31,6 +31,8 @@ class PaymentController extends Controller
                 'unconfirmed' => Payment::whereIn('status', [Payment::INITIATED, Payment::PENDING])->where('created_at', '<=', $wait)->count(),
                 'failed' => Payment::where('status', Payment::FAILED)->count(),
                 'duplicates' => Payment::where('is_duplicate', true)->count(),
+                'refunded' => (float) Payment::where('refund_status', Payment::REFUNDED)->sum('refund_amount'),
+                'refunds' => Payment::whereNotNull('refund_status')->count(),
             ],
             'purposes' => Payment::PURPOSES,
             'gatewayLabels' => GatewayManager::LABELS,
@@ -84,12 +86,13 @@ class PaymentController extends Controller
     /** CSV (opens in Excel) of the filtered list. */
     public function export(Request $request): StreamedResponse
     {
-        AuditLog::record('payment.export', null, $request->only('status', 'gateway', 'purpose', 'q', 'from', 'to', 'duplicates'));
+        AuditLog::record('payment.export', null, $request->only('status', 'gateway', 'purpose', 'q', 'from', 'to', 'duplicates', 'refunds'));
         $payments = $this->filtered($request)->with(collect(ApplicantExport::WITH)->map(fn ($r) => 'application.'.$r)->all())->orderBy('id')->get();
 
         $rows = $payments->map(fn (Payment $p) => array_merge([
             $p->order_no, (string) $p->receipt_no, $p->gatewayLabel(), $p->purposeLabel(), (float) $p->amount, $p->status, $p->is_duplicate ? 'Yes' : 'No',
             (string) $p->gateway_ref, (string) $p->bank_ref, (string) $p->pay_mode, ApplicantExport::istTime($p->created_at), ApplicantExport::istTime($p->paid_at),
+            (string) $p->refundLabel(), $p->refund_status ? (float) $p->refund_amount : '', (string) $p->refund_ref, ApplicantExport::istTime($p->refunded_at ?? $p->refund_initiated_at), (string) $p->refund_remarks,
         ], ApplicantExport::row($p->application)));
 
         $totals = $payments->where('status', Payment::SUCCESS)->where('is_duplicate', false)
@@ -98,12 +101,37 @@ class PaymentController extends Controller
 
         return Excel::download('payments-'.now('Asia/Kolkata')->format('Ymd-Hi').'.xlsx', [
             'Payments' => [
-                'headers' => array_merge(['Order no', 'Receipt no', 'Gateway', 'Purpose', 'Amount (Rs)', 'Status', 'Duplicate', 'Gateway ref', 'Bank ref', 'Mode', 'Initiated (IST)', 'Paid (IST)'], ApplicantExport::HEADERS),
+                'headers' => array_merge(['Order no', 'Receipt no', 'Gateway', 'Purpose', 'Amount (Rs)', 'Status', 'Duplicate', 'Gateway ref', 'Bank ref', 'Mode', 'Initiated (IST)', 'Paid (IST)', 'Refund status', 'Refund amount (Rs)', 'Refund ref', 'Refund date (IST)', 'Refund remarks'], ApplicantExport::HEADERS),
                 'rows' => $rows,
             ],
             'Totals (successful)' => ['headers' => ['Gateway', 'Purpose', 'Payments', 'Amount (Rs)'], 'rows' => $totals],
             ...ApplicantExport::breakdowns($payments->where('status', Payment::SUCCESS)->pluck('application')),
         ]);
+    }
+
+    /**
+     * Refund register. Refunds are paid from the bank by Accounts (gateway refund or NEFT); here they record it so
+     * the candidate sees it on their payment history. Only a successful payment can be refunded.
+     */
+    public function refund(Request $request, Payment $payment)
+    {
+        abort_unless($payment->isSuccess(), 422, 'Only a successful payment can be refunded.');
+        $data = $request->validate([
+            'refund_status' => ['required', 'in:'.implode(',', array_keys(Payment::REFUND_STATUSES))],
+            'refund_amount' => ['required', 'numeric', 'min:1', 'max:'.$payment->amount],
+            'refund_ref' => ['required_if:refund_status,'.Payment::REFUNDED, 'nullable', 'string', 'max:100', 'regex:/^[A-Za-z0-9\/\-_.]+$/'],
+            'refund_remarks' => ['required', 'string', 'min:5', 'max:500'],
+        ], ['refund_ref.required_if' => 'Enter the bank / gateway refund reference.', 'refund_ref.regex' => 'Use letters, digits and / - _ . only.']);
+
+        $before = $payment->only('refund_status', 'refund_amount', 'refund_ref');
+        $payment->forceFill($data + [
+            'refund_by' => $request->user('admin')->id,
+            'refund_initiated_at' => $payment->refund_initiated_at ?? now(),
+            'refunded_at' => $data['refund_status'] === Payment::REFUNDED ? ($payment->refunded_at ?? now()) : null,
+        ])->save();
+        AuditLog::record('payment.refund', $payment, ['before' => $before, 'after' => $payment->only('refund_status', 'refund_amount', 'refund_ref')]);
+
+        return back()->with('status', "{$payment->order_no}: ".strtolower($payment->refundLabel()).' recorded.');
     }
 
     private function filtered(Request $request): Builder
@@ -123,6 +151,9 @@ class PaymentController extends Controller
         }
         if ($request->boolean('duplicates')) {
             $q->where('is_duplicate', true);
+        }
+        if ($request->boolean('refunds')) {
+            $q->whereNotNull('refund_status');
         }
         if ($from = $request->date('from', 'Y-m-d', 'Asia/Kolkata')) {
             $q->where('created_at', '>=', $from->startOfDay()->setTimezone('UTC'));

@@ -8,6 +8,7 @@ use App\Models\Course;
 use App\Models\SeatOffer;
 use App\Models\Setting;
 use App\Notifications\SeatOffered;
+use App\Notifications\SeatWithdrawn;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
@@ -239,6 +240,31 @@ class AllotmentService
             throw ValidationException::withMessages(['offer' => 'This offer can no longer be answered.']);
         }
         $offer->forceFill(['status' => $accept ? SeatOffer::ACCEPTED : SeatOffer::DECLINED, 'responded_at' => now(), 'responded_ip' => $ip])->save();
+    }
+
+    /**
+     * Give up an accepted seat. The seat is free for the next round and the candidate is not considered again
+     * (withdrawn offers are not active, like declined ones). $by is the admin acting on a written request.
+     */
+    public function withdraw(SeatOffer $offer, string $reason, ?string $ip, ?Admin $by = null): SeatOffer
+    {
+        $done = DB::transaction(function () use ($offer, $reason, $ip, $by) {
+            $locked = SeatOffer::whereKey($offer->id)->lockForUpdate()->first();
+            if (! $locked->canWithdraw()) {
+                return false;
+            }
+            $locked->forceFill(['status' => SeatOffer::WITHDRAWN, 'withdrawn_at' => now(), 'withdrawal_reason' => $reason, 'withdrawn_ip' => $ip, 'withdrawn_by' => $by?->id])->save();
+
+            return true;
+        });
+        if (! $done) {
+            throw ValidationException::withMessages(['offer' => 'Only an accepted seat can be withdrawn.']);
+        }
+        $offer->refresh();
+        AuditLog::record('allotment.withdraw', $offer, ['course' => $offer->course_id, 'by_admin' => $by?->id, 'reason' => $reason]);
+        $offer->application->user->notify(new SeatWithdrawn($offer));
+
+        return $offer;
     }
 
     /** Mark offers not accepted by their deadline as lapsed. Returns how many lapsed. */

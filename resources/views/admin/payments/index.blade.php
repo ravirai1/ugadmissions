@@ -10,6 +10,7 @@
         ['Unconfirmed > '.config('payment.status_check_after_minutes').' min', number_format($stats['unconfirmed']), 'fa-hourglass-half', 'warning', ['status' => 'unconfirmed']],
         ['Failed', number_format($stats['failed']), 'fa-times-circle', 'danger', ['status' => 'failed']],
         ['Duplicates (refund)', number_format($stats['duplicates']), 'fa-clone', 'secondary', ['duplicates' => 1]],
+        ['Refunds ('.number_format($stats['refunds']).')', '₹'.number_format($stats['refunded'], 2), 'fa-undo', 'dark', ['refunds' => 1]],
     ] as [$label, $value, $icon, $color, $filter])
         <div class="col-sm-6 col-md-4 col-xl-2">
             <a href="{{ route('admin.payments.index', $filter) }}" class="text-decoration-none">
@@ -52,6 +53,7 @@
             <div class="col-md-2"><input type="date" class="form-control" name="to" value="{{ request('to') }}" title="To"></div>
             <div class="col-12"><button class="btn btn-primary btn-sm">Filter</button> <a href="{{ route('admin.payments.index') }}" class="btn btn-link btn-sm">Clear</a></div>
             @if (request('duplicates'))<input type="hidden" name="duplicates" value="1">@endif
+            @if (request('refunds'))<input type="hidden" name="refunds" value="1">@endif
         </form>
 
         <div class="d-flex flex-wrap gap-2 mb-3">

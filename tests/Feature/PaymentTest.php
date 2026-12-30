@@ -4,6 +4,7 @@ namespace Tests\Feature;
 
 use App\Models\Admin;
 use App\Models\Application;
+use App\Models\AuditLog;
 use App\Models\Course;
 use App\Models\Payment;
 use App\Models\Setting;
@@ -448,6 +449,48 @@ class PaymentTest extends TestCase
         $this->asStaff(Roles::ADMIN)->put('/ssc-staff/admission-window', ['main_open' => '0', 'reopen' => '1', 'course_ids' => [$math->id], 'reopen_until' => now('Asia/Kolkata')->addDays(2)->format('Y-m-d\TH:i')])->assertSessionHasNoErrors();
         $this->assertSame([$math->id], AdmissionWindow::allowedCourseIds());
         $this->asStaff(Roles::ACCOUNTS)->get('/ssc-staff/admission-window')->assertForbidden();
+    }
+
+    public function test_accounts_record_a_refund_shown_to_the_applicant_and_in_excel(): void
+    {
+        $this->submitted();
+        $failed = $this->startPayment();
+        $this->payAtGateway($failed, 'failed');
+        $p = $this->startPayment();
+        $this->payAtGateway($p, 'success');
+        $base = '/'.config('admissions.admin_path');
+        $url = "$base/payments/{$p->id}/refund";
+
+        $this->asStaff(Roles::ACCOUNTS)->get("$base/payments/{$p->id}")->assertOk()->assertSee('Record a refund');
+        $this->asStaff(Roles::DEPARTMENT)->post($url, ['refund_status' => 'refunded', 'refund_amount' => 100, 'refund_ref' => 'R1', 'refund_remarks' => 'Duplicate'])->assertForbidden();
+        $this->asStaff(Roles::ACCOUNTS)->post("$base/payments/{$failed->id}/refund", ['refund_status' => 'initiated', 'refund_amount' => 100, 'refund_remarks' => 'Not paid'])->assertStatus(422);
+        // more than was paid, refunded without a reference, odd characters in the reference
+        $this->asStaff(Roles::ACCOUNTS)->post($url, ['refund_status' => 'refunded', 'refund_amount' => (float) $p->amount + 1, 'refund_remarks' => 'Duplicate payment'])
+            ->assertSessionHasErrors(['refund_amount', 'refund_ref']);
+        $this->asStaff(Roles::ACCOUNTS)->post($url, ['refund_status' => 'refunded', 'refund_amount' => 100, 'refund_ref' => '<script>', 'refund_remarks' => 'Duplicate payment'])
+            ->assertSessionHasErrors('refund_ref');
+
+        $this->asStaff(Roles::ACCOUNTS)->post($url, ['refund_status' => 'initiated', 'refund_amount' => 100, 'refund_remarks' => 'Duplicate payment'])->assertSessionHasNoErrors();
+        $this->assertSame(Payment::REFUND_INITIATED, $p->refresh()->refund_status);
+        $this->assertNull($p->refunded_at);
+        $this->actingAs($this->user)->get('/applicant/dashboard')->assertSee('Refund of ₹100.00 initiated', false);
+
+        $this->asStaff(Roles::ACCOUNTS)->post($url, ['refund_status' => 'refunded', 'refund_amount' => 100, 'refund_ref' => 'SBIRF/2027/0042', 'refund_remarks' => 'Duplicate payment'])->assertSessionHasNoErrors();
+        $p->refresh();
+        $this->assertSame(Payment::REFUNDED, $p->refund_status);
+        $this->assertNotNull($p->refunded_at);
+        $this->assertSame($this->staff(Roles::ACCOUNTS)->id, $p->refund_by);
+        $this->assertSame(Payment::SUCCESS, $p->status, 'the payment itself stays successful; the refund is recorded beside it');
+        $this->assertSame(2, AuditLog::where('action', 'payment.refund')->count());
+        $this->actingAs($this->user)->get('/applicant/dashboard')->assertSee('Refunded ₹100.00 on', false)->assertSee('SBIRF/2027/0042');
+
+        $this->asStaff(Roles::ACCOUNTS)->get("$base/payments?refunds=1")->assertOk()->assertSee($p->order_no)->assertDontSee($failed->order_no);
+        $sheets = $this->xlsxSheets($this->asStaff(Roles::ACCOUNTS)->get("$base/payments/export?refunds=1"));
+        $this->assertCount(2, $sheets['Payments']);
+        $row = array_combine($sheets['Payments'][0], $sheets['Payments'][1]);
+        $this->assertSame('Refunded', $row['Refund status']);
+        $this->assertSame(100, (int) $row['Refund amount (Rs)']);
+        $this->assertSame('SBIRF/2027/0042', $row['Refund ref']);
     }
 
     public function test_dashboard_tracks_every_payment_attempt_with_sbi_updates(): void

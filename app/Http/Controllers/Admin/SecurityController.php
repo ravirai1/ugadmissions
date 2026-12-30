@@ -10,6 +10,7 @@ use App\Models\BlockedIp;
 use App\Models\LoginAttempt;
 use App\Models\SecurityEvent;
 use App\Models\StaffActivityLog;
+use App\Support\Excel;
 use Illuminate\Http\Request;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Cache;
@@ -68,15 +69,59 @@ class SecurityController extends Controller
         return back()->with('status', "IP {$blockedIp->ip} unblocked.");
     }
 
+    /** One audit table for everyone: staff, applicants and the system, with old and new values of each change. */
     public function audit(Request $request)
     {
-        $logs = AuditLog::with('admin')
-            ->when($request->filled('action'), fn ($q) => $q->where('action', 'like', $request->action.'%'))
-            ->latest('created_at')
-            ->paginate(50)
-            ->withQueryString();
+        return view('admin.security.audit', [
+            'logs' => $this->auditQuery($request)->with('admin', 'user', 'application')->latest('id')->paginate(50)->withQueryString(),
+            'types' => AuditLog::query()->whereNotNull('subject_type')->distinct()->orderBy('subject_type')->pluck('subject_type')->mapWithKeys(fn ($t) => [$t => class_basename($t)]),
+            'modules' => AuditLog::query()->selectRaw('action')->distinct()->pluck('action')->map(fn ($a) => strtok($a, '.'))->unique()->sort()->values(),
+        ]);
+    }
 
-        return view('admin.security.audit', compact('logs'));
+    public function auditExport(Request $request)
+    {
+        $query = $this->auditQuery($request);
+        AuditLog::record('audit.export', null, array_filter($request->only('actor', 'q', 'action', 'type', 'application', 'from', 'to')));
+        $rows = $query->with('admin', 'user', 'application')->latest('id')->limit(50000)->get()->map(fn (AuditLog $l) => [
+            $l->id, $l->created_at->timezone('Asia/Kolkata')->format('d-m-Y H:i:s'), AuditLog::ACTORS[$l->actor_type] ?? $l->actor_type,
+            $l->admin?->name ?? $l->user?->name ?? '', $l->admin?->email ?? $l->user?->email ?? '', (string) $l->admin?->role,
+            $l->action, $l->subjectLabel(), (string) $l->application?->application_no,
+            collect($l->changes())->map(fn ($c, $k) => "$k: {$c[0]} → {$c[1]}")->implode("\n"),
+            $l->meta ? json_encode($l->meta, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES) : '', (string) $l->ip, (string) $l->url, (string) $l->user_agent,
+        ]);
+
+        return Excel::download('audit-log-'.now('Asia/Kolkata')->format('Ymd-Hi').'.xlsx', [
+            'Audit log' => ['headers' => ['ID', 'Time (IST)', 'Who', 'Name', 'Email', 'Staff role', 'Action', 'Record', 'Application no', 'Changes (old → new)', 'Details', 'IP', 'Page', 'Browser'], 'rows' => $rows],
+        ]);
+    }
+
+    private function auditQuery(Request $request)
+    {
+        $data = $request->validate([
+            'actor' => ['nullable', 'in:'.implode(',', array_keys(AuditLog::ACTORS))],
+            'q' => ['nullable', 'string', 'max:100'],
+            'action' => ['nullable', 'string', 'max:100', 'regex:/^[a-z0-9_.]+$/'],
+            'type' => ['nullable', 'string', 'max:150'],
+            'subject' => ['nullable', 'integer', 'min:1'],
+            'application' => ['nullable', 'string', 'max:30'],
+            'from' => ['nullable', 'date'],
+            'to' => ['nullable', 'date'],
+        ]);
+
+        return AuditLog::query()
+            ->when($data['actor'] ?? null, fn ($q, $v) => $q->where('actor_type', $v))
+            ->when($data['action'] ?? null, fn ($q, $v) => $q->where('action', 'like', $v.'%'))
+            ->when($data['type'] ?? null, fn ($q, $v) => $q->where('subject_type', $v))
+            ->when($data['subject'] ?? null, fn ($q, $v) => $q->where('subject_id', $v))
+            ->when($data['application'] ?? null, fn ($q, $v) => $q->whereHas('application', fn ($a) => $a->where('application_no', $v)))
+            ->when($data['q'] ?? null, fn ($q, $v) => $q->where(fn ($w) => $w
+                ->where('ip', 'like', $v.'%')
+                ->orWhere('action', 'like', '%'.$v.'%')
+                ->orWhereHas('admin', fn ($a) => $a->where('name', 'like', '%'.$v.'%')->orWhere('email', 'like', '%'.$v.'%'))
+                ->orWhereHas('user', fn ($u) => $u->where('name', 'like', '%'.$v.'%')->orWhere('email', 'like', '%'.$v.'%')->orWhere('cuet_no', $v))))
+            ->when($data['from'] ?? null, fn ($q, $v) => $q->where('created_at', '>=', Carbon::parse($v, 'Asia/Kolkata')->startOfDay()->utc()))
+            ->when($data['to'] ?? null, fn ($q, $v) => $q->where('created_at', '<=', Carbon::parse($v, 'Asia/Kolkata')->endOfDay()->utc()));
     }
 
     /** Applicant activity log: logins, logouts, failed logins, every form save/upload/payment, letters and receipts opened. */
