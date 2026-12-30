@@ -34,37 +34,43 @@
             <div class="col-md-2"><a class="btn btn-success w-100" href="{{ route('admin.security.audit.export', request()->query()) }}"><i class="fas fa-file-excel me-1"></i>Excel</a></div>
         </form>
         <div class="table-responsive">
-            <table class="table table-striped table-sm align-middle">
-                <thead><tr><th>Time (IST)</th><th>Who</th><th>Action</th><th>Record</th><th>Changes</th><th>IP / page</th></tr></thead>
-                <tbody>
+            <table class="table table-sm align-middle small audit-table">
+                <thead><tr><th>Time (IST)</th><th>Who</th><th>Action</th><th>Record</th><th>IP / page</th></tr></thead>
                 @forelse ($logs as $log)
-                    <tr>
-                        <td class="text-nowrap small">{{ $log->created_at->timezone('Asia/Kolkata')->format('d M Y h:i:s A') }}</td>
-                        <td class="small"><span class="badge bg-{{ $actorBadge[$log->actor_type] ?? 'secondary' }}">{{ \App\Models\AuditLog::ACTORS[$log->actor_type] ?? $log->actor_type }}</span><br>{{ $log->admin?->name ?? $log->user?->name }}@if ($log->admin)<span class="text-muted"> ({{ $log->admin->role }})</span>@endif</td>
-                        <td><code>{{ $log->action }}</code></td>
-                        <td class="small">{{ $log->subjectLabel() }}@if ($log->application)<br><a href="{{ route('admin.security.audit', ['application' => $log->application->application_no]) }}">{{ $log->application->application_no }}</a>@endif</td>
-                        <td class="small" style="max-width:420px">
-                            @php $changes = $log->changes(); @endphp
-                            @if ($changes)
-                                <details @if (count($changes) <= 3) open @endif>
-                                    <summary>{{ count($changes) }} {{ \Illuminate\Support\Str::plural('field', count($changes)) }}</summary>
-                                    <table class="table table-sm table-borderless mb-0">
-                                        @foreach ($changes as $field => [$old, $new])
-                                            <tr><td class="text-muted pe-2">{{ $field }}</td><td class="text-danger text-break">{{ \Illuminate\Support\Str::limit($old, 120) }}</td><td>→</td><td class="text-success text-break">{{ \Illuminate\Support\Str::limit($new, 120) }}</td></tr>
-                                        @endforeach
-                                    </table>
-                                </details>
-                            @endif
-                            @if ($log->meta)<div class="text-break">{{ \Illuminate\Support\Str::limit(json_encode($log->meta, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES), 300) }}</div>@endif
-                        </td>
-                        <td class="small text-break">{{ $log->ip }}<br><span class="text-muted">{{ $log->url }}</span></td>
-                    </tr>
+                    @php $changes = $log->changes(); @endphp
+                    <tbody class="border-bottom">
+                        <tr>
+                            <td class="text-nowrap">{{ $log->created_at->timezone('Asia/Kolkata')->format('d M Y h:i:s A') }}</td>
+                            <td><span class="badge bg-{{ $actorBadge[$log->actor_type] ?? 'secondary' }}">{{ \App\Models\AuditLog::ACTORS[$log->actor_type] ?? $log->actor_type }}</span> {{ $log->admin?->name ?? $log->user?->name }}@if ($log->admin)<span class="text-muted"> ({{ $log->admin->role }})</span>@endif</td>
+                            <td><code>{{ $log->action }}</code></td>
+                            <td>{{ $log->subjectLabel() }}@if ($log->application) · <a href="{{ route('admin.security.audit', ['application' => $log->application->application_no]) }}">{{ $log->application->application_no }}</a>@endif</td>
+                            <td class="text-break">{{ $log->ip }} <span class="text-muted">{{ $log->url }}</span></td>
+                        </tr>
+                        @if ($changes || $log->meta)
+                            <tr class="audit-detail">
+                                <td colspan="5" class="pt-0">
+                                    @if ($changes)
+                                        <div class="d-flex flex-wrap gap-1">
+                                            @foreach ($changes as $field => [$old, $new])
+                                                <span class="border rounded px-2 py-1 bg-light text-break" style="max-width:100%">
+                                                    <span class="text-muted">{{ $field }}:</span>
+                                                    @if ($log->old_values !== null)<del class="text-danger">{{ \Illuminate\Support\Str::limit($old, 80) }}</del> → @endif
+                                                    <span class="text-success">{{ \Illuminate\Support\Str::limit($new, 80) }}</span>
+                                                </span>
+                                            @endforeach
+                                        </div>
+                                    @endif
+                                    @if ($log->meta)<div class="text-muted text-break mt-1">{{ \Illuminate\Support\Str::limit(json_encode($log->meta, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES), 300) }}</div>@endif
+                                </td>
+                            </tr>
+                        @endif
+                    </tbody>
                 @empty
-                    <tr><td colspan="6" class="text-center text-muted">No entries.</td></tr>
+                    <tbody><tr><td colspan="5" class="text-center text-muted">No entries.</td></tr></tbody>
                 @endforelse
-                </tbody>
             </table>
         </div>
+        <style>.audit-table td{height:auto!important;padding:.35rem .5rem!important}.audit-table .audit-detail td{border-top:0}</style>
         {{ $logs->links('pagination::bootstrap-5') }}
     </div>
 </div>
