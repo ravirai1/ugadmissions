@@ -64,6 +64,7 @@ Route::middleware('auth')->group(function () {
         Route::get('/call-letter/{letter}', [Applicant\InterviewController::class, 'callLetter'])->name('call-letter')->whereNumber('letter');
         Route::get('/offer/{offer}', [Applicant\InterviewController::class, 'offer'])->name('offer')->whereNumber('offer');
         Route::post('/offer/{offer}', [Applicant\InterviewController::class, 'respond'])->middleware('throttle:app-submit')->name('offer.respond')->whereNumber('offer');
+        Route::post('/offer/{offer}/withdraw', [Applicant\InterviewController::class, 'withdraw'])->middleware('throttle:app-submit')->name('offer.withdraw')->whereNumber('offer');
         Route::get('/appeal/{scrutiny}', [Applicant\AppealController::class, 'create'])->name('appeal')->whereNumber('scrutiny');
         Route::post('/appeal/{scrutiny}', [Applicant\AppealController::class, 'store'])->middleware('throttle:app-upload')->name('appeal.store')->whereNumber('scrutiny');
     });
@@ -234,6 +235,7 @@ Route::prefix(config('admissions.admin_path'))->name('admin.')->group(function (
             Route::post('/check-pending', 'checkPending')->middleware('throttle:admin-pay-check')->name('check-pending');
             Route::get('/{payment}', 'show')->name('show')->whereNumber('payment');
             Route::post('/{payment}/check', 'check')->middleware('throttle:admin-pay-check')->name('check')->whereNumber('payment');
+            Route::post('/{payment}/refund', 'refund')->name('refund')->whereNumber('payment');
         });
         Route::get('/payments/{payment}/receipt', [Admin\PaymentController::class, 'receipt'])
             ->middleware('role:'.Roles::ADMIN.','.Roles::ACCOUNTS.','.Roles::PRINT)->name('payments.receipt')->whereNumber('payment');
@@ -311,6 +313,7 @@ Route::prefix(config('admissions.admin_path'))->name('admin.')->group(function (
                 Route::post('/lapse', 'lapse')->name('lapse');
                 Route::get('/selected', 'selections')->name('selections');
                 Route::get('/selected/export', 'export')->name('export');
+                Route::post('/offers/{offer}/withdraw', 'withdraw')->name('withdraw')->whereNumber('offer');
             });
         });
         Route::middleware('role:'.Roles::ADMIN.','.Roles::ATTENDANCE)->prefix('attendance')->name('attendance.')->controller(Admin\AttendanceController::class)->group(function () {

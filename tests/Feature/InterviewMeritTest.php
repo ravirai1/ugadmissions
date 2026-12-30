@@ -15,6 +15,7 @@ use App\Models\SeatOffer;
 use App\Models\User;
 use App\Notifications\CallLetterIssued;
 use App\Notifications\SeatOffered;
+use App\Notifications\SeatWithdrawn;
 use App\Services\AllotmentService;
 use App\Services\InterviewService;
 use App\Services\MeritService;
@@ -350,6 +351,72 @@ class InterviewMeritTest extends TestCase
 
         // nothing left to change
         $this->assertSame([], $svc->preview()['assigned']);
+    }
+
+    public function test_accepted_seat_can_be_withdrawn_and_goes_to_the_next_candidate(): void
+    {
+        $this->phy->update(['seats' => ['UR' => 1]]);
+        $this->eco->update(['seats' => ['UR' => 1]]);
+        $admin = $this->staff(Roles::ADMIN);
+        $first = $this->candidate('First', [[$this->phy, 1, 700]]);
+        $this->interviewed($first, $this->phy, [14]);
+        $next = $this->candidate('Next', [[$this->phy, 1, 600]]);
+        $this->interviewed($next, $this->phy, [12]);
+        $ecoTop = $this->candidate('EcoTop', [[$this->eco, 1, 700]]);
+        $this->interviewed($ecoTop, $this->eco, [14]);
+        app(InterviewService::class)->setLocked($this->phy, true, $admin);
+        app(InterviewService::class)->setLocked($this->eco, true, $admin);
+
+        $svc = app(AllotmentService::class);
+        $r1 = $svc->publish(now()->addDays(2), $admin)->keyBy('application_id');
+        $offer = $r1[$first->id];
+        $url = "/applicant/offer/{$offer->id}";
+
+        // an offer not yet accepted cannot be withdrawn (decline it instead)
+        $this->actingAs($first->user)->get($url)->assertDontSee('Withdraw this seat');
+        $this->actingAs($first->user)->post("$url/withdraw", ['reason' => 'Joining elsewhere', 'password' => 'password', 'confirm_text' => 'WITHDRAW'])->assertSessionHasErrors('offer');
+
+        $svc->respond($offer, true, null);
+        $this->actingAs($first->user)->get($url)->assertSee('Withdraw this seat');
+        // someone else's offer, wrong password, confirmation not typed
+        $this->actingAs($next->user)->post("$url/withdraw", ['reason' => 'Joining elsewhere', 'password' => 'password', 'confirm_text' => 'WITHDRAW'])->assertNotFound();
+        $this->actingAs($first->user)->post("$url/withdraw", ['reason' => 'Joining elsewhere', 'password' => 'wrong-one', 'confirm_text' => 'withdraw'])
+            ->assertSessionHasErrors(['password', 'confirm_text']);
+        $this->assertSame(SeatOffer::ACCEPTED, $offer->refresh()->status);
+
+        $this->actingAs($first->user)->post("$url/withdraw", ['reason' => 'Joining IIT Delhi', 'password' => 'password', 'confirm_text' => 'WITHDRAW'])
+            ->assertRedirect($url)->assertSessionHasNoErrors();
+        $offer->refresh();
+        $this->assertSame(SeatOffer::WITHDRAWN, $offer->status);
+        $this->assertSame('Joining IIT Delhi', $offer->withdrawal_reason);
+        $this->assertNull($offer->withdrawn_by);
+        Notification::assertSentTo($first->user, SeatWithdrawn::class);
+        $this->assertDatabaseHas('audit_logs', ['action' => 'allotment.withdraw']);
+        $this->actingAs($first->user)->get($url)->assertSee('This seat was withdrawn')->assertDontSee('Withdraw my seat');
+        $this->actingAs($first->user)->get('/applicant/dashboard')->assertSee('Withdrawn');
+
+        // the seat is free: Next gets it in round 2, First is not considered again
+        $r2 = $svc->publish(now()->addDays(4), $admin)->keyBy('application_id');
+        $this->assertSame($this->phy->id, $r2[$next->id]->course_id);
+        $this->assertArrayNotHasKey($first->id, $r2->all());
+
+        // admin withdraws on a written request; Accounts cannot
+        $eco = $r1[$ecoTop->id];
+        $svc->respond($eco, true, null);
+        $this->as($admin)->get($this->base.'/allotment/selected')->assertSee('Withdraw seat');
+        $this->as($this->staff(Roles::ACCOUNTS))->post($this->base."/allotment/offers/{$eco->id}/withdraw", ['reason' => 'Email request'])->assertForbidden();
+        $this->as($admin)->post($this->base."/allotment/offers/{$eco->id}/withdraw", [])->assertSessionHasErrors('reason');
+        $this->as($admin)->post($this->base."/allotment/offers/{$eco->id}/withdraw", ['reason' => 'Email of 2 Aug from candidate'])->assertSessionHasNoErrors();
+        $this->assertSame(SeatOffer::WITHDRAWN, $eco->refresh()->status);
+        $this->assertSame($admin->id, $eco->withdrawn_by);
+        $this->as($admin)->post($this->base."/allotment/offers/{$eco->id}/withdraw", ['reason' => 'Twice'])->assertSessionHasErrors('offer');
+
+        $sheets = $this->xlsxSheets($this->as($admin)->get($this->base.'/allotment/selected/export'));
+        $rows = collect($sheets['Offers'])->keyBy(0);
+        $headers = $sheets['Offers'][0];
+        $by = array_search('Withdrawn by', $headers, true);
+        $this->assertSame('Candidate', $rows[$offer->offer_no][$by]);
+        $this->assertSame($admin->name, $rows[$eco->offer_no][$by]);
     }
 
     public function test_cst_seats_go_to_christian_scheduled_tribe_applicants(): void

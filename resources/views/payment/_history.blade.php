@@ -16,7 +16,9 @@
                         <td class="text-end">{{ number_format((float) $p->amount, 2) }}</td>
                         <td>
                             @include('payment._status', ['p' => $p])
-                            @if ($p->is_duplicate)<br><span class="badge bg-warning text-dark">Duplicate – refund review</span>@endif
+                            @if ($p->refund_status === \App\Models\Payment::REFUNDED)<br><span class="badge bg-dark">Refunded ₹{{ number_format((float) $p->refund_amount, 2) }} on {{ $p->refunded_at->timezone('Asia/Kolkata')->format('d M Y') }}@if ($p->refund_ref) (ref. {{ $p->refund_ref }})@endif</span>
+                            @elseif ($p->refund_status)<br><span class="badge bg-info text-dark">Refund of ₹{{ number_format((float) $p->refund_amount, 2) }} initiated</span>
+                            @elseif ($p->is_duplicate)<br><span class="badge bg-warning text-dark">Duplicate – refund review</span>@endif
                             @if ($p->pay_mode || $p->bank_ref)<div class="text-muted">{{ $p->pay_mode }}{{ $p->pay_mode && $p->bank_ref ? ' · ' : '' }}{{ $p->bank_ref ? 'Bank ref. '.$p->bank_ref : '' }}</div>@endif
                             @if ($p->gateway_reason && ! $p->isSuccess())<div class="text-muted">{{ $p->gateway_reason }}</div>@endif
                             @if ($p->check_count)<div class="text-muted">Checked {{ $p->check_count }} {{ \Illuminate\Support\Str::plural('time', $p->check_count) }}, last {{ $p->last_checked_at?->timezone('Asia/Kolkata')->format('d M, h:i A') }}</div>@endif

@@ -17,7 +17,9 @@ class SeatOffer extends Model
 
     public const UPGRADED = 'upgraded';
 
-    public const STATUSES = [self::OFFERED => 'Offered', self::ACCEPTED => 'Accepted', self::DECLINED => 'Declined', self::LAPSED => 'Lapsed', self::UPGRADED => 'Moved to higher preference'];
+    public const WITHDRAWN = 'withdrawn';
+
+    public const STATUSES = [self::OFFERED => 'Offered', self::ACCEPTED => 'Accepted', self::DECLINED => 'Declined', self::LAPSED => 'Lapsed', self::UPGRADED => 'Moved to higher preference', self::WITHDRAWN => 'Withdrawn'];
 
     /** Offers that hold a seat. */
     public const ACTIVE = [self::OFFERED, self::ACCEPTED];
@@ -26,7 +28,7 @@ class SeatOffer extends Model
 
     protected function casts(): array
     {
-        return ['deadline_at' => 'datetime', 'responded_at' => 'datetime', 'emailed_at' => 'datetime', 'cuet_part' => 'decimal:2', 'interview_part' => 'decimal:2', 'total' => 'decimal:2'];
+        return ['deadline_at' => 'datetime', 'responded_at' => 'datetime', 'withdrawn_at' => 'datetime', 'emailed_at' => 'datetime', 'cuet_part' => 'decimal:2', 'interview_part' => 'decimal:2', 'total' => 'decimal:2'];
     }
 
     protected static function booted(): void
@@ -52,6 +54,17 @@ class SeatOffer extends Model
     public function upgradedFrom(): BelongsTo
     {
         return $this->belongsTo(self::class, 'upgraded_from_id');
+    }
+
+    /** An accepted seat can be given up; it then goes to the next candidate in the next round. */
+    public function canWithdraw(): bool
+    {
+        return $this->status === self::ACCEPTED;
+    }
+
+    public function withdrawnBy(): BelongsTo
+    {
+        return $this->belongsTo(Admin::class, 'withdrawn_by');
     }
 
     public function canAccept(): bool

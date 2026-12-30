@@ -34,7 +34,43 @@
                     <tr><th>Initiated</th><td>{{ $ist($payment->created_at) }} from {{ $payment->initiated_ip }}</td></tr>
                     <tr><th>Paid</th><td>{{ $ist($payment->paid_at) }}</td></tr>
                     <tr><th>Last checked with gateway</th><td>{{ $ist($payment->last_checked_at) }} ({{ $payment->check_count }} checks)</td></tr>
+                    @if ($payment->refund_status)
+                        <tr><th>Refund</th><td><strong>{{ $payment->refundLabel() }}</strong> ₹{{ number_format((float) $payment->refund_amount, 2) }}@if ($payment->refund_ref), ref. {{ $payment->refund_ref }}@endif<br><span class="small text-muted">{{ $payment->refund_remarks }} · {{ $ist($payment->refunded_at ?? $payment->refund_initiated_at) }} by {{ $payment->refundBy?->name }}</span></td></tr>
+                    @endif
                 </table>
+                @if ($payment->isSuccess())
+                    <details class="border rounded p-2" @if ($errors->hasAny(['refund_status', 'refund_amount', 'refund_ref', 'refund_remarks'])) open @endif>
+                        <summary class="fw-bold">{{ $payment->refund_status ? 'Update refund' : 'Record a refund' }}</summary>
+                        <p class="small text-muted mt-2 mb-2">Refund the money through {{ $payment->gatewayLabel() }} or the bank first, then record it here. The candidate sees it on their payment history.</p>
+                        <form method="POST" action="{{ route('admin.payments.refund', $payment) }}">
+                            @csrf
+                            <div class="row g-2">
+                                <div class="col-md-6">
+                                    <label class="form-label small" for="refund_status">Status</label>
+                                    <select class="form-select form-select-sm" name="refund_status" id="refund_status" required>
+                                        @foreach (\App\Models\Payment::REFUND_STATUSES as $k => $label)<option value="{{ $k }}" @selected(old('refund_status', $payment->refund_status) === $k)>{{ $label }}</option>@endforeach
+                                    </select>
+                                </div>
+                                <div class="col-md-6">
+                                    <label class="form-label small" for="refund_amount">Amount (₹)</label>
+                                    <input class="form-control form-control-sm @error('refund_amount') is-invalid @enderror" type="number" step="0.01" min="1" max="{{ $payment->amount }}" name="refund_amount" id="refund_amount" value="{{ old('refund_amount', $payment->refund_amount ?? $payment->amount) }}" required>
+                                    @error('refund_amount')<div class="invalid-feedback">{{ $message }}</div>@enderror
+                                </div>
+                                <div class="col-md-6">
+                                    <label class="form-label small" for="refund_ref">Refund reference</label>
+                                    <input class="form-control form-control-sm @error('refund_ref') is-invalid @enderror" name="refund_ref" id="refund_ref" maxlength="100" value="{{ old('refund_ref', $payment->refund_ref) }}">
+                                    @error('refund_ref')<div class="invalid-feedback">{{ $message }}</div>@enderror
+                                </div>
+                                <div class="col-md-6">
+                                    <label class="form-label small" for="refund_remarks">Reason / remarks</label>
+                                    <input class="form-control form-control-sm @error('refund_remarks') is-invalid @enderror" name="refund_remarks" id="refund_remarks" maxlength="500" value="{{ old('refund_remarks', $payment->refund_remarks ?? ($payment->is_duplicate ? 'Duplicate payment' : '')) }}" required>
+                                    @error('refund_remarks')<div class="invalid-feedback">{{ $message }}</div>@enderror
+                                </div>
+                            </div>
+                            <button class="btn btn-sm btn-dark mt-2" type="submit"><i class="fas fa-undo me-1"></i>Save refund</button>
+                        </form>
+                    </details>
+                @endif
             </div>
         </div>
     </div>
