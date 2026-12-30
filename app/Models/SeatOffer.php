@@ -2,11 +2,14 @@
 
 namespace App\Models;
 
+use App\Models\Concerns\Auditable;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
 class SeatOffer extends Model
 {
+    use Auditable;
+
     public const OFFERED = 'offered';
 
     public const ACCEPTED = 'accepted';

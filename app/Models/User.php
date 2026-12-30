@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Models\Concerns\Auditable;
 use App\Notifications\ApplicantResetPassword;
 use App\Notifications\ApplicantVerifyEmail;
 use Database\Factories\UserFactory;
@@ -17,7 +18,7 @@ use Illuminate\Notifications\Notifiable;
 class User extends Authenticatable implements MustVerifyEmail
 {
     /** @use HasFactory<UserFactory> */
-    use HasFactory, Notifiable;
+    use Auditable, HasFactory, Notifiable;
 
     protected $fillable = ['name', 'email', 'mobile', 'cuet_no', 'password'];
 

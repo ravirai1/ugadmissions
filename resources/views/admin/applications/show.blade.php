@@ -4,7 +4,10 @@
 <div class="d-flex flex-wrap gap-2 align-items-center mb-3">
     <span class="badge {{ $app->isPaid() ? 'badge-success' : 'badge-warning' }}">{{ $app->isPaid() ? 'Fee paid '.$app->fee_paid_at->timezone('Asia/Kolkata')->format('d M Y') : 'Fee unpaid' }}</span>
     <span class="small text-muted">Submitted {{ $app->submitted_at?->timezone('Asia/Kolkata')->format('d M Y, h:i A') }}</span>
-    <a href="{{ url()->previous() }}" class="btn btn-outline-secondary btn-sm ms-auto">Back</a>
+    @if (auth('admin')->user()->isSuperAdmin())
+        <a href="{{ route('admin.security.audit', ['application' => $app->application_no]) }}" class="btn btn-outline-dark btn-sm ms-auto"><i class="fas fa-history me-1"></i>History (audit log)</a>
+    @endif
+    <a href="{{ url()->previous() }}" class="btn btn-outline-secondary btn-sm {{ auth('admin')->user()->isSuperAdmin() ? '' : 'ms-auto' }}">Back</a>
 </div>
 <div class="row">
     <div class="col-xl-9 app-details">
