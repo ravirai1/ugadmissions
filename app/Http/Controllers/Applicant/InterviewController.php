@@ -41,4 +41,21 @@ class InterviewController extends Controller
             ? 'You have accepted the seat. The College will email you about the next steps.'
             : 'You have declined the seat.');
     }
+
+    /** The candidate gives up an accepted seat, after re-entering their password and typing WITHDRAW. */
+    public function withdraw(Request $request, SeatOffer $offer, AllotmentService $allotment)
+    {
+        abort_unless($offer->application->user_id === $request->user()->id, 404);
+        $data = $request->validate([
+            'reason' => ['required', 'string', 'min:5', 'max:500'],
+            'password' => ['required', 'current_password:web'],
+            'confirm_text' => ['required', 'in:WITHDRAW'],
+        ], [
+            'password.current_password' => 'The password is not correct.',
+            'confirm_text.in' => 'Type WITHDRAW in capital letters to confirm.',
+        ]);
+        $allotment->withdraw($offer, $data['reason'], $request->ip());
+
+        return redirect()->route('applicant.offer', $offer)->with('status', 'Your seat has been withdrawn. A confirmation has been emailed to you.');
+    }
 }

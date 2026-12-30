@@ -42,7 +42,7 @@
         <tr><th>Total (out of 100)</th><td><strong>{{ $o->total }}</strong></td></tr>
         <tr><th>Rank in course merit list</th><td>{{ $o->merit_rank }}</td></tr>
         <tr><th>Accept by</th><td><strong>{{ $ist($o->deadline_at) }} IST</strong></td></tr>
-        <tr><th>Status</th><td><strong>{{ \App\Models\SeatOffer::STATUSES[$o->status] }}</strong>@if ($o->responded_at) on {{ $ist($o->responded_at) }}@endif</td></tr>
+        <tr><th>Status</th><td><strong>{{ \App\Models\SeatOffer::STATUSES[$o->status] }}</strong>@if ($o->withdrawn_at) on {{ $ist($o->withdrawn_at) }}@elseif ($o->responded_at) on {{ $ist($o->responded_at) }}@endif</td></tr>
     </table>
 
     @if ($o->canAccept())
@@ -58,6 +58,36 @@
                 <button class="btn btn-outline-danger ms-2" type="submit" name="decision" value="decline">Decline</button>
             </form>
         </div>
+    @endif
+
+    @if ($o->canWithdraw())
+        <details class="border border-danger rounded p-3 no-print mb-3" @if ($errors->hasAny(['reason', 'password', 'confirm_text'])) open @endif>
+            <summary class="text-danger fw-bold">Withdraw this seat</summary>
+            <p class="mt-2 mb-2">If you no longer want this seat (for example, you are joining another college), you can give it up here. <strong>This cannot be undone.</strong> The seat goes to the next candidate, you will not be considered again in later rounds, and the application fee is not refunded.</p>
+            <form method="POST" action="{{ route('applicant.offer.withdraw', $o) }}">
+                @csrf
+                <div class="mb-2">
+                    <label class="form-label" for="reason">Reason for withdrawing</label>
+                    <textarea class="form-control @error('reason') is-invalid @enderror" name="reason" id="reason" rows="2" maxlength="500" required>{{ old('reason') }}</textarea>
+                    @error('reason')<div class="invalid-feedback">{{ $message }}</div>@enderror
+                </div>
+                <div class="row g-2">
+                    <div class="col-md-6">
+                        <label class="form-label" for="password">Your password</label>
+                        <input type="password" class="form-control @error('password') is-invalid @enderror" name="password" id="password" autocomplete="current-password" required>
+                        @error('password')<div class="invalid-feedback">{{ $message }}</div>@enderror
+                    </div>
+                    <div class="col-md-6">
+                        <label class="form-label" for="confirm_text">Type <strong>WITHDRAW</strong> to confirm</label>
+                        <input class="form-control @error('confirm_text') is-invalid @enderror" name="confirm_text" id="confirm_text" autocomplete="off" required>
+                        @error('confirm_text')<div class="invalid-feedback">{{ $message }}</div>@enderror
+                    </div>
+                </div>
+                <button class="btn btn-danger mt-3" type="submit">Withdraw my seat</button>
+            </form>
+        </details>
+    @elseif ($o->status === \App\Models\SeatOffer::WITHDRAWN)
+        <div class="alert alert-secondary">This seat was withdrawn@if ($o->withdrawn_by) by the admissions office on your request@endif. Reason: {{ $o->withdrawal_reason }}</div>
     @endif
 
     <p class="small text-muted mb-0">This is a computer-generated letter and needs no signature. Generated {{ $ist(now()) }}.</p>

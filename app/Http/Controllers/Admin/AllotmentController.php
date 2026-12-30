@@ -96,14 +96,24 @@ class AllotmentController extends Controller
                 }),
             ],
             'Offers' => [
-                'headers' => ['Offer no', 'Round', 'Course', 'Seat category', 'Merit rank', 'Application no', 'Name', 'Gender', 'Category', 'Residence', 'CUET no', 'Email', 'Mobile', 'CUET (85)', 'Interview (15)', 'Total (100)', 'Status', 'Deadline (IST)', 'Responded (IST)'],
-                'rows' => SeatOffer::with('application.user', 'course')->orderBy('course_id')->orderBy('merit_rank')->lazy()->map(fn ($o) => [
+                'headers' => ['Offer no', 'Round', 'Course', 'Seat category', 'Merit rank', 'Application no', 'Name', 'Gender', 'Category', 'Residence', 'CUET no', 'Email', 'Mobile', 'CUET (85)', 'Interview (15)', 'Total (100)', 'Status', 'Deadline (IST)', 'Responded (IST)', 'Withdrawn (IST)', 'Withdrawn by', 'Withdrawal reason'],
+                'rows' => SeatOffer::with('application.user', 'course', 'withdrawnBy')->orderBy('course_id')->orderBy('merit_rank')->lazy()->map(fn ($o) => [
                     $o->offer_no, $o->round, $o->course->name, $o->seat_category, $o->merit_rank, $o->application->application_no, $o->application->user->name,
                     (string) $o->application->gender, (string) $o->application->category_code, $o->application->residence ? 'Yes' : 'No', (string) $o->application->user->cuet_no,
                     $o->application->user->email, $o->application->user->mobile, (float) $o->cuet_part, (float) $o->interview_part, (float) $o->total,
                     SeatOffer::STATUSES[$o->status], $ist($o->deadline_at), $ist($o->responded_at),
+                    (string) $ist($o->withdrawn_at), $o->withdrawn_at ? ($o->withdrawnBy?->name ?? 'Candidate') : '', (string) $o->withdrawal_reason,
                 ]),
             ],
         ]);
+    }
+
+    /** Withdraw an accepted seat on the candidate's written request (email or letter); the reason is required. */
+    public function withdraw(Request $request, SeatOffer $offer)
+    {
+        $data = $request->validate(['reason' => ['required', 'string', 'min:5', 'max:500']], ['reason.required' => 'Write the reason and how the candidate asked (e.g. email of 2 Aug).']);
+        $this->allotment->withdraw($offer, $data['reason'], $request->ip(), $request->user('admin'));
+
+        return back()->with('status', "Seat {$offer->offer_no} withdrawn. The candidate has been emailed and the seat is free for the next round.");
     }
 }
