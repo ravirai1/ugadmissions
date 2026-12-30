@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Models\Concerns\Auditable;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
@@ -10,6 +11,8 @@ use Illuminate\Support\Facades\Cache;
 
 class Notice extends Model
 {
+    use Auditable;
+
     public const AUDIENCES = [
         'public' => 'Everyone (website and dashboards)',
         'applicants' => 'All registered applicants',

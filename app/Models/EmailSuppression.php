@@ -2,12 +2,15 @@
 
 namespace App\Models;
 
+use App\Models\Concerns\Auditable;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Facades\Cache;
 
 /** An address that Amazon SES said bounced permanently or complained. We stop emailing it to protect the SES account. */
 class EmailSuppression extends Model
 {
+    use Auditable;
+
     public const REASONS = ['bounce' => 'Bounced (address does not exist)', 'complaint' => 'Marked as spam', 'manual' => 'Added by staff'];
 
     protected $fillable = ['email', 'reason', 'detail', 'ses_message_id'];

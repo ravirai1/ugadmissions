@@ -334,6 +334,7 @@ Route::prefix(config('admissions.admin_path'))->name('admin.')->group(function (
             Route::post('/blocked-ips', [Admin\SecurityController::class, 'block'])->name('block');
             Route::delete('/blocked-ips/{blockedIp}', [Admin\SecurityController::class, 'unblock'])->name('unblock');
             Route::get('/audit-log', [Admin\SecurityController::class, 'audit'])->name('audit');
+            Route::get('/audit-log/export', [Admin\SecurityController::class, 'auditExport'])->name('audit.export');
             Route::get('/applicant-activity', [Admin\SecurityController::class, 'applicantActivity'])->name('applicant-activity');
             Route::get('/staff-activity', [Admin\SecurityController::class, 'staffActivity'])->name('staff-activity');
             Route::get('/threats', [Admin\SecurityController::class, 'threats'])->name('threats');

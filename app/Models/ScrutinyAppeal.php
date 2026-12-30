@@ -2,12 +2,15 @@
 
 namespace App\Models;
 
+use App\Models\Concerns\Auditable;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 
 class ScrutinyAppeal extends Model
 {
+    use Auditable;
+
     public const PENDING = 'pending';
 
     public const UPHELD = 'upheld';   // rejection stands, final
